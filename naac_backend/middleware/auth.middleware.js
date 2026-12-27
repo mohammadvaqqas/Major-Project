@@ -12,7 +12,15 @@ async function getToken(user) {
 }
 
 async function verifyToken(req, res, next) {
-  const token = req.headers.authorization.split(" ")[1];
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res
+      .status(httpStatusCode.UNAUTHORIZED)
+      .json({ success: false, message: "Unauthorized: Token not provided" });
+  }
+
+  const token = authHeader.split(" ")[1];
   if (!token) {
     return res
       .status(httpStatusCode.UNAUTHORIZED)
@@ -20,12 +28,8 @@ async function verifyToken(req, res, next) {
   }
 
   try {
-    // Split the authorization header by space and directly use the token
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     req.user = decoded.user;
-    console.log(req.user);
-    // console.log("token:", token);
-    // console.log("secreate key:",process.env.JWT_SECRET)
     next();
   } catch (error) {
     console.error("Error verifying token:", error);

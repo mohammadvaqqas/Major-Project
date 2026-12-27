@@ -20,16 +20,24 @@ const updateSection = async (id, data) =>
     data,
   });
 
-const deleteSection = async (id) =>
+const getSectionDependencies = async (id) =>
+  Request({
+    url: `sections/${id}/dependencies`,
+    method: "GET",
+  });
+
+const deleteSection = async (id, password) =>
   Request({
     url: `sections/${id}`,
     method: "DELETE",
+    data: { password },
   });
 
 const SectionService = {
   getAllSections,
   createSection,
   updateSection,
+  getSectionDependencies,
   deleteSection,
 };
 

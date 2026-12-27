@@ -9,6 +9,8 @@ const sectionRoutes = require("./section.route");
 const programRoutes = require("./program.route");
 const courseRoutes = require("./course.route");
 const criterionRoutes = require("./criterion.route");
+const uploadRoutes = require("./upload.route");
+const academicSessionRoutes = require("./session.route");
 
 Router.get("/health", (req, res) => {
   return res.status(httpstatusConstant.OK).json({
@@ -27,5 +29,7 @@ Router.use("/sections", sectionRoutes);
 Router.use("/programs", programRoutes);
 Router.use("/courses", courseRoutes);
 Router.use("/criterion", criterionRoutes);
+Router.use("/upload", uploadRoutes);
+Router.use("/sessions", academicSessionRoutes);
 
 module.exports = Router;

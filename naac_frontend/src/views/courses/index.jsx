@@ -1,11 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useSelector } from "react-redux";
 import CourseService from "@/service/courseService";
 import ProgramService from "@/service/programService";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -14,6 +10,20 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Search,
+  BookOpen,
+  PlusCircle,
+  RefreshCw,
+  ArrowRight,
+  Edit2,
+  Trash2,
+  History,
+  CheckCircle2,
+  Award,
+  MonitorPlay,
+} from "lucide-react";
 import toast from "react-hot-toast";
 
 const CoursesView = () => {
@@ -27,17 +37,15 @@ const CoursesView = () => {
   const [filterRevisedLast5Years, setFilterRevisedLast5Years] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
-  // 1. Choice Modal: "Add / Update Course"
-  const [isChoiceModalOpen, setIsChoiceModalOpen] = useState(false);
-
-  // 2. New / Edit Course Form Modal
+  // 1. New / Edit Course Form Modal
   const [isCourseFormOpen, setIsCourseFormOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingCourse, setEditingCourse] = useState(null);
+  const [deleteCourseTarget, setDeleteCourseTarget] = useState(null);
+  const [isDeletingCourse, setIsDeletingCourse] = useState(false);
 
-  // Form State
   const currentYear = new Date().getFullYear();
-  const fiveYearsAgo = currentYear - 5; // e.g. 2021 to 2026
+  const fiveYearsAgo = currentYear - 5;
 
   const [formData, setFormData] = useState({
     name: "",
@@ -54,15 +62,16 @@ const CoursesView = () => {
     isOnlineMOOC: false,
   });
 
-  // 3. Course Update Management Modal (List of courses with search to update revision year)
+  // 2. Course Revision Manager Modal
   const [isUpdateListModalOpen, setIsUpdateListModalOpen] = useState(false);
   const [updateSearch, setUpdateSearch] = useState("");
-  const [selectedCourseForRevision, setSelectedCourseForRevision] = useState(null);
+  const [selectedCourseForRevision, setSelectedCourseForRevision] =
+    useState(null);
   const [revisionYearInput, setRevisionYearInput] = useState("");
   const [revisionRemarks, setRevisionRemarks] = useState("");
   const [isSavingRevision, setIsSavingRevision] = useState(false);
 
-  // 4. View Revision History Modal
+  // 3. View Revision History Modal
   const [historyModalCourse, setHistoryModalCourse] = useState(null);
 
   const fetchData = async () => {
@@ -70,6 +79,7 @@ const CoursesView = () => {
     try {
       const progRes = await ProgramService.getAllPrograms({
         departmentId: user?.departmentId,
+        includeAll: "true",
       });
       if (progRes?.data?.success) {
         setPrograms(progRes.data.data || []);
@@ -101,29 +111,25 @@ const CoursesView = () => {
     fetchData();
   };
 
-  // 5-Year Revision Statistics Calculation
-  // A revision in last 5 years is either:
-  // 1) course.yearOfRevision >= fiveYearsAgo
-  // 2) or any event in course.revisionHistory with eventType == 'REVISED' and revisionYear >= fiveYearsAgo
-  const stats5Years = React.useMemo(() => {
+  const stats5Years = useMemo(() => {
     let uniqueRevisedCourses = 0;
     let totalRevisionEvents = 0;
     let multiRevisedCourses = 0;
 
     courses.forEach((c) => {
-      // Find all REVISED events in last 5 years
       const revisionsIn5Yrs = (c.revisionHistory || []).filter(
         (h) => h.eventType === "REVISED" && h.revisionYear >= fiveYearsAgo
       );
-
-      // Also check main course.yearOfRevision if no history records exist yet
       const isRevisedMain =
         c.yearOfRevision &&
         c.yearOfRevision >= fiveYearsAgo &&
         c.yearOfOffering &&
         c.yearOfRevision > c.yearOfOffering;
 
-      const revisionCount = Math.max(revisionsIn5Yrs.length, isRevisedMain ? 1 : 0);
+      const revisionCount = Math.max(
+        revisionsIn5Yrs.length,
+        isRevisedMain ? 1 : 0
+      );
 
       if (revisionCount > 0) {
         uniqueRevisedCourses += 1;
@@ -146,11 +152,10 @@ const CoursesView = () => {
       totalRevisionEvents,
       multiRevisedCourses,
       revisionPercentage,
-      rangeText: `${fiveYearsAgo} - ${currentYear}`,
+      rangeText: `${fiveYearsAgo} – ${currentYear}`,
     };
   }, [courses, fiveYearsAgo, currentYear]);
 
-  // Helper to check if a specific course revised in last 5 years
   const getCourse5YearRevisionInfo = (course) => {
     const revisionsIn5Yrs = (course.revisionHistory || []).filter(
       (h) => h.eventType === "REVISED" && h.revisionYear >= fiveYearsAgo
@@ -170,20 +175,24 @@ const CoursesView = () => {
     };
   };
 
-  // Filtered courses for main table
-  const displayedCourses = React.useMemo(() => {
-    if (!filterRevisedLast5Years) return courses;
-    return courses.filter((c) => getCourse5YearRevisionInfo(c).isRevised);
-  }, [courses, filterRevisedLast5Years]);
+  const displayedCourses = useMemo(() => {
+    let list = courses;
+    if (filterRevisedLast5Years) {
+      list = list.filter((c) => getCourse5YearRevisionInfo(c).isRevised);
+    }
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      list = list.filter(
+        (c) =>
+          String(c.name || "").toLowerCase().includes(q) ||
+          String(c.code || "").toLowerCase().includes(q) ||
+          String(c.programCode || "").toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [courses, filterRevisedLast5Years, search]);
 
-  // Open choice popup
-  const handleOpenAddUpdateChoice = () => {
-    setIsChoiceModalOpen(true);
-  };
-
-  // Action: User clicks "New Course" from choice popup
   const handleSelectNewCourse = () => {
-    setIsChoiceModalOpen(false);
     setEditingCourse(null);
     const yr = new Date().getFullYear();
     setFormData({
@@ -192,7 +201,7 @@ const CoursesView = () => {
       programId: programs.length > 0 ? programs[0].id.toString() : "",
       credits: "4",
       yearOfOffering: yr.toString(),
-      yearOfRevision: yr.toString(), // New course case: offering year is revision year
+      yearOfRevision: yr.toString(),
       academicYear: `${yr}-${(yr + 1).toString().slice(-2)}`,
       isEmployability: false,
       isSkillDev: false,
@@ -203,25 +212,22 @@ const CoursesView = () => {
     setIsCourseFormOpen(true);
   };
 
-  // Action: User clicks "Course Update" from choice popup
   const handleSelectCourseUpdate = () => {
-    setIsChoiceModalOpen(false);
     setUpdateSearch("");
     setSelectedCourseForRevision(null);
     setIsUpdateListModalOpen(true);
   };
 
-  // Offering year change handler in New Course: automatically syncs Revision Year
   const handleOfferingYearChange = (val) => {
     setFormData((prev) => ({
       ...prev,
       yearOfOffering: val,
-      // For new course, offering year is also revision year
-      yearOfRevision: val,
+      yearOfRevision: editingCourse ? prev.yearOfRevision : val,
     }));
   };
 
   const handleOpenEdit = (course) => {
+    setIsUpdateListModalOpen(false);
     setEditingCourse(course);
     setFormData({
       name: course.name || "",
@@ -230,7 +236,11 @@ const CoursesView = () => {
       credits: (course.credits || 4).toString(),
       yearOfOffering: (course.yearOfOffering || 2024).toString(),
       yearOfRevision: (course.yearOfRevision || 2024).toString(),
-      academicYear: `${course.yearOfRevision || 2024}-${((course.yearOfRevision || 2024) + 1).toString().slice(-2)}`,
+      academicYear: `${course.yearOfRevision || 2024}-${(
+        (course.yearOfRevision || 2024) + 1
+      )
+        .toString()
+        .slice(-2)}`,
       isEmployability: Boolean(course.isEmployability),
       isSkillDev: Boolean(course.isSkillDev),
       isEntrepreneurship: Boolean(course.isEntrepreneurship),
@@ -240,7 +250,6 @@ const CoursesView = () => {
     setIsCourseFormOpen(true);
   };
 
-  // Submit New or Edit Course Form
   const handleSubmitCourse = async (e) => {
     e.preventDefault();
     if (!formData.name.trim() || !formData.code.trim()) {
@@ -253,10 +262,13 @@ const CoursesView = () => {
       const payload = {
         name: formData.name,
         code: formData.code,
-        programId: formData.programId ? parseInt(formData.programId) : null,
-        credits: parseInt(formData.credits) || 4,
-        yearOfOffering: parseInt(formData.yearOfOffering) || 2024,
-        yearOfRevision: parseInt(formData.yearOfRevision) || parseInt(formData.yearOfOffering) || 2024,
+        programId: formData.programId ? parseInt(formData.programId, 10) : null,
+        credits: parseInt(formData.credits, 10) || 4,
+        yearOfOffering: parseInt(formData.yearOfOffering, 10) || 2024,
+        yearOfRevision:
+          parseInt(formData.yearOfRevision, 10) ||
+          parseInt(formData.yearOfOffering, 10) ||
+          2024,
         academicYear: formData.academicYear,
         isEmployability: formData.isEmployability,
         isSkillDev: formData.isSkillDev,
@@ -282,18 +294,15 @@ const CoursesView = () => {
         }
       }
     } catch (error) {
-      const msg = error?.data?.message || "Failed to save course";
-      toast.error(msg);
+      toast.error(error?.data?.message || "Failed to save course");
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Quick Revision Update submission
   const handleSaveRevision = async (e) => {
     e.preventDefault();
     if (!selectedCourseForRevision) return;
-
     if (!revisionYearInput || isNaN(revisionYearInput)) {
       toast.error("Please enter a valid revision year");
       return;
@@ -302,10 +311,10 @@ const CoursesView = () => {
     setIsSavingRevision(true);
     try {
       const payload = {
-        yearOfRevision: parseInt(revisionYearInput),
-        remarks: revisionRemarks.trim() || `Course revised in ${revisionYearInput}`,
+        yearOfRevision: parseInt(revisionYearInput, 10),
+        remarks:
+          revisionRemarks.trim() || `Course revised in ${revisionYearInput}`,
       };
-
       const res = await CourseService.updateCourse(
         selectedCourseForRevision.id,
         payload
@@ -325,23 +334,23 @@ const CoursesView = () => {
     }
   };
 
-  const handleDelete = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to delete course "${name}"?`)) {
-      return;
-    }
-
+  const confirmDeleteCourse = async () => {
+    if (!deleteCourseTarget) return;
+    setIsDeletingCourse(true);
     try {
-      const res = await CourseService.deleteCourse(id);
+      const res = await CourseService.deleteCourse(deleteCourseTarget.id);
       if (res?.data?.success) {
         toast.success("Course deleted successfully");
+        setDeleteCourseTarget(null);
         fetchData();
       }
     } catch (error) {
-      toast.error("Failed to delete course");
+      toast.error(error?.data?.message || "Failed to delete course");
+    } finally {
+      setIsDeletingCourse(false);
     }
   };
 
-  // Filter courses for update modal
   const filteredCoursesForUpdate = courses.filter((c) => {
     if (!updateSearch.trim()) return true;
     const term = updateSearch.toLowerCase();
@@ -353,389 +362,383 @@ const CoursesView = () => {
   });
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900 p-6">
-      <div className="max-w-5xl mx-auto space-y-5">
-        {/* Header */}
-        <div className="bg-white border border-gray-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <div className="text-xs text-gray-500 font-medium">
-              <span>{deptName}</span>
-              <span> • </span>
-              <span>NAAC Indicator 1.1.2 & Criterion 1</span>
-            </div>
-            <h1 className="text-xl font-bold text-gray-900 mt-1">
-              Course Management
-            </h1>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Manage syllabus courses, offering years, syllabus revisions, and NAAC 1.1.2 focus
-            </p>
-          </div>
+    <div className="min-h-screen bg-[#F9FAF6] text-[#1A1C1A] p-6">
+      <div className="max-w-7xl mx-auto flex flex-col gap-6">
+        {/* Page Header Card */}
+        <section className="rounded-[20px] bg-white border border-[#C1C8C2] p-6 sm:p-8 shadow-sm flex flex-wrap items-center justify-between gap-4">
+          <h1 className="font-headline text-2xl sm:text-[28px] font-bold tracking-tight text-[#1A1C1A]">
+            Course Management
+          </h1>
 
-          <div>
-            {/* Primary Action Button: Add / Update Course */}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
-              onClick={handleOpenAddUpdateChoice}
-              className="px-4 py-2 text-xs bg-gray-900 hover:bg-gray-800 text-white rounded-md font-medium shadow-sm transition-colors flex items-center gap-1.5"
+              type="button"
+              onClick={handleSelectCourseUpdate}
+              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#F3F4F1] border border-[#C1C8C2] text-[#1A1C1A] px-4 py-2 text-sm font-medium transition-colors hover:bg-[#E8E8E5]"
             >
-              <span>Add / Update Course</span>
+              <RefreshCw className="w-4 h-4 text-[#012D1D]" />
+              Revision Manager
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSelectNewCourse}
+              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#012D1D] hover:bg-[#1B4332] text-white px-5 py-2 text-sm font-medium transition-colors"
+            >
+              <PlusCircle className="w-4 h-4" />
+              Add New Course
             </button>
           </div>
-        </div>
+        </section>
 
-        {/* 5-Year Revision Statistics Summary Bar (NAAC Criterion 1.1.2) - Minimalist Black & White */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="bg-white border border-gray-200 rounded-xl p-3.5">
-            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
-              Total Syllabus Courses
-            </p>
-            <p className="text-2xl font-bold text-gray-900 mt-1">
-              {stats5Years.totalCourses}
-            </p>
-            <p className="text-[10px] text-gray-400 mt-0.5">Offered by Department</p>
-          </div>
+        {/* 4 Key Syllabus & Revision Metrics */}
+        <section
+          aria-label="Course Summary Metrics"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+        >
+          <article className="rounded-[20px] bg-white border border-[#C1C8C2] p-6 shadow-sm flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#414844] uppercase tracking-wider">
+                Total Syllabus Courses
+              </span>
+              <span className="w-8 h-8 rounded-full bg-[#DDE4DE] text-[#012D1D] flex items-center justify-center shrink-0">
+                <BookOpen className="w-4 h-4" />
+              </span>
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="font-headline text-[28px] font-semibold text-[#1A1C1A] tabular-nums">
+                {isLoading ? "—" : stats5Years.totalCourses}
+              </span>
+              <span className="text-[13px] text-[#414844]">
+                Offered by Department
+              </span>
+            </div>
+          </article>
 
-          <div className="bg-white border border-gray-200 rounded-xl p-3.5">
-            <div className="flex items-center justify-between">
-              <p className="text-[11px] font-semibold text-gray-700 uppercase tracking-wider">
+          <article className="rounded-[20px] bg-white border border-[#C1C8C2] p-6 shadow-sm flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#414844] uppercase tracking-wider">
                 Revised in 5 Years
-              </p>
-              <span className="text-[10px] font-semibold bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded">
+              </span>
+              <span className="rounded-full bg-[#DDE4DE] text-[#012D1D] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums">
                 {stats5Years.rangeText}
               </span>
             </div>
-            <p className="text-2xl font-bold text-gray-900 mt-1">
-              {stats5Years.uniqueRevisedCourses}{" "}
-              <span className="text-xs font-normal text-gray-500">
-                ({stats5Years.revisionPercentage}%)
+            <div className="flex flex-col gap-0.5">
+              <div className="flex items-baseline gap-2">
+                <span className="font-headline text-[28px] font-semibold text-[#1A1C1A] tabular-nums">
+                  {isLoading ? "—" : stats5Years.uniqueRevisedCourses}
+                </span>
+                <span className="text-[13px] font-medium text-[#012D1D] tabular-nums">
+                  ({stats5Years.revisionPercentage}%)
+                </span>
+              </div>
+              <span className="text-[13px] text-[#414844]">
+                Unique courses revised (NAAC 1.1.2)
               </span>
-            </p>
-            <p className="text-[10px] text-gray-500 mt-0.5">
-              Unique courses revised (NAAC 1.1.2)
-            </p>
-          </div>
+            </div>
+          </article>
 
-          <div className="bg-white border border-gray-200 rounded-xl p-3.5">
-            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
-              Total Revision Events
-            </p>
-            <p className="text-2xl font-bold text-gray-900 mt-1">
-              {stats5Years.totalRevisionEvents}
-            </p>
-            <p className="text-[10px] text-gray-400 mt-0.5">
-              Cumulative syllabus revisions
-            </p>
-          </div>
-
-          <div className="bg-white border border-gray-200 rounded-xl p-3.5">
-            <div className="flex items-center justify-between">
-              <p className="text-[11px] font-semibold text-gray-700 uppercase tracking-wider">
-                Multi-Revised (≥2 Times)
-              </p>
-              <span className="text-[10px] font-semibold bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded">
+          <article className="rounded-[20px] bg-white border border-[#C1C8C2] p-6 shadow-sm flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#414844] uppercase tracking-wider">
+                Total Revision Events
+              </span>
+              <span className="rounded-full bg-[#F3F4F1] border border-[#C1C8C2] text-[#414844] px-2.5 py-0.5 text-[11px] font-semibold">
                 Logged
               </span>
             </div>
-            <p className="text-2xl font-bold text-gray-900 mt-1">
-              {stats5Years.multiRevisedCourses}
-            </p>
-            <p className="text-[10px] text-gray-500 mt-0.5">
-              Courses revised multiple times in 5 yrs
-            </p>
-          </div>
-        </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="font-headline text-[28px] font-semibold text-[#1A1C1A] tabular-nums">
+                {isLoading ? "—" : stats5Years.totalRevisionEvents}
+              </span>
+              <span className="text-[13px] text-[#414844]">
+                Cumulative syllabus revisions
+              </span>
+            </div>
+          </article>
 
-        {/* Filters & Search */}
-        <div className="bg-white border border-gray-200 rounded-xl p-3 flex flex-col sm:flex-row gap-3 items-center justify-between">
-          <form onSubmit={handleSearch} className="flex-1 w-full flex gap-2">
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search course by name or code..."
-              className="flex-1 px-3 py-1.5 text-xs border border-gray-200 rounded-md focus:outline-none focus:border-gray-400 bg-white text-gray-900"
-            />
-            <button
-              type="submit"
-              className="px-3 py-1.5 text-xs border border-gray-300 rounded-md hover:bg-gray-100 font-medium text-gray-800"
-            >
-              Search
-            </button>
-          </form>
+          <article className="rounded-[20px] bg-white border border-[#C1C8C2] p-6 shadow-sm flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#414844] uppercase tracking-wider">
+                Multi-Revised Courses
+              </span>
+              <span className="rounded-full bg-[#FFEDE5] text-[#682C00] px-2.5 py-0.5 text-[11px] font-semibold">
+                2+ Times
+              </span>
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="font-headline text-[28px] font-semibold text-[#1A1C1A] tabular-nums">
+                {isLoading ? "—" : stats5Years.multiRevisedCourses}
+              </span>
+              <span className="text-[13px] text-[#414844]">
+                Courses revised multiple times
+              </span>
+            </div>
+          </article>
+        </section>
 
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
-            {/* 5-Year Revision Filter Toggle Button - Black & White */}
-            <button
-              type="button"
-              onClick={() => setFilterRevisedLast5Years(!filterRevisedLast5Years)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors flex items-center gap-1.5 ${
-                filterRevisedLast5Years
-                  ? "bg-gray-900 border-gray-900 text-white"
-                  : "bg-white border-gray-300 text-gray-800 hover:bg-gray-50"
-              }`}
-            >
-              <span>{filterRevisedLast5Years ? "✓ Showing 5-Yr Revisions" : "Filter: Last 5 Years Revised"}</span>
-              {filterRevisedLast5Years && (
-                <span className="text-[10px] bg-white/20 px-1.5 py-0.2 rounded-full font-bold">
-                  {stats5Years.uniqueRevisedCourses}
-                </span>
-              )}
-            </button>
+        {/* Courses Directory Table Card */}
+        <section className="rounded-[20px] bg-white border border-[#C1C8C2] shadow-sm overflow-hidden flex flex-col">
+          {/* Toolbar */}
+          <header className="px-6 py-5 border-b border-[#C1C8C2] flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <form onSubmit={handleSearch} className="relative">
+                <Search className="w-4 h-4 text-[#414844] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search by name, code..."
+                  className="rounded-full bg-[#F3F4F1] border border-[#C1C8C2] pl-9 pr-4 py-1.5 text-sm text-[#1A1C1A] placeholder:text-[#414844] focus:bg-white focus:outline-none focus:border-[#012D1D] w-56"
+                />
+              </form>
 
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-gray-500">Prog:</span>
               <select
                 value={selectedProgram}
                 onChange={(e) => setSelectedProgram(e.target.value)}
-                className="px-2 py-1.5 text-xs border border-gray-200 rounded-md bg-white text-gray-700 focus:outline-none"
+                className="rounded-full bg-[#F3F4F1] border border-[#C1C8C2] px-4 py-1.5 text-sm font-medium text-[#1A1C1A] focus:outline-none focus:border-[#012D1D] cursor-pointer"
               >
                 <option value="All">All Programmes</option>
                 {programs.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.code}
+                    {p.code} — {p.name}
                   </option>
                 ))}
               </select>
             </div>
-          </div>
-        </div>
 
-        {/* Courses Table */}
-        <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-          {isLoading ? (
-            <div className="p-8 text-center text-xs text-gray-500">
-              Loading courses...
-            </div>
-          ) : displayedCourses.length === 0 ? (
-            <div className="p-12 text-center space-y-2">
-              <p className="text-sm font-semibold text-gray-800">
-                {filterRevisedLast5Years
-                  ? "No Courses Revised in the Last 5 Years Found"
-                  : "No Courses Found"}
-              </p>
-              <p className="text-xs text-gray-500 max-w-sm mx-auto">
-                {filterRevisedLast5Years
-                  ? "None of the registered courses have a revision year in the last 5-year cycle."
-                  : 'Click "Add / Update Course" above to register syllabus courses or update existing syllabus revisions.'}
-              </p>
-              {filterRevisedLast5Years && (
-                <button
-                  onClick={() => setFilterRevisedLast5Years(false)}
-                  className="mt-2 px-3 py-1 text-xs bg-gray-900 text-white rounded-md font-medium"
-                >
-                  Show All Courses
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+            <button
+              type="button"
+              onClick={() => setFilterRevisedLast5Years((prev) => !prev)}
+              className={`rounded-full px-4 py-1.5 text-xs font-semibold border transition-colors ${
+                filterRevisedLast5Years
+                  ? "bg-[#012D1D] text-white border-[#012D1D]"
+                  : "bg-[#F3F4F1] text-[#414844] border-[#C1C8C2] hover:bg-[#E8E8E5]"
+              }`}
+            >
+              {filterRevisedLast5Years
+                ? "Showing Revised in 5 Yrs ✓"
+                : "Filter: Revised in Last 5 Yrs"}
+            </button>
+          </header>
+
+          {/* Table */}
+          <div className="overflow-x-auto">
+            {isLoading ? (
+              <div className="p-10 text-center text-sm text-[#414844]">
+                Loading syllabus courses...
+              </div>
+            ) : displayedCourses.length === 0 ? (
+              <div className="p-10 text-center space-y-2">
+                <p className="text-sm font-semibold text-[#1A1C1A]">
+                  No courses found
+                </p>
+                <p className="text-xs text-[#414844]">
+                  Add a new course using the &ldquo;Add New Course&rdquo; button above.
+                </p>
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-gray-200 bg-gray-50 text-gray-700 font-semibold">
-                    <th className="py-3 px-4">Code</th>
-                    <th className="py-3 px-4">Course Name</th>
-                    <th className="py-3 px-4">Programme</th>
-                    <th className="py-3 px-4">Credits</th>
-                    <th className="py-3 px-4">Offering Year</th>
-                    <th className="py-3 px-4">Revision Year</th>
-                    <th className="py-3 px-4">5-Year Status</th>
-                    <th className="py-3 px-4">NAAC Focus</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
+                  <tr className="bg-[#F3F4F1] border-b border-[#C1C8C2]">
+                    <th className="pl-5 pr-2 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider whitespace-nowrap">
+                      Code
+                    </th>
+                    <th className="px-2.5 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider">
+                      Course Name
+                    </th>
+                    <th className="px-2.5 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider whitespace-nowrap">
+                      Programme
+                    </th>
+                    <th className="px-2.5 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider whitespace-nowrap">
+                      Credits
+                    </th>
+                    <th className="px-2.5 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider whitespace-nowrap">
+                      Offering
+                    </th>
+                    <th className="px-2.5 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider whitespace-nowrap">
+                      Revision
+                    </th>
+                    <th className="px-2.5 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider whitespace-nowrap">
+                      5-Yr Status
+                    </th>
+                    <th className="px-2.5 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider">
+                      NAAC 1.1.2 Focus
+                    </th>
+                    <th className="pl-2 pr-5 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider text-center whitespace-nowrap">
+                      Actions
+                    </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-[#C1C8C2]">
                   {displayedCourses.map((c) => {
+                    const rev5Info = getCourse5YearRevisionInfo(c);
                     const focusList = [];
                     if (c.isEmployability) focusList.push("Employability");
                     if (c.isSkillDev) focusList.push("Skill Development");
                     if (c.isEntrepreneurship) focusList.push("Entrepreneurship");
-                    if (c.isValueAdded) focusList.push("Value Added");
-                    if (c.isOnlineMOOC) focusList.push("MOOC/SWAYAM");
-
-                    const rev5Info = getCourse5YearRevisionInfo(c);
+                    if (c.isValueAdded) focusList.push("Value-Added");
+                    if (c.isOnlineMOOC) focusList.push("Online / MOOC");
 
                     return (
-                      <tr key={c.id} className="hover:bg-gray-50">
-                        <td className="py-3 px-4 font-bold text-gray-900">
-                          {c.code}
+                      <tr
+                        key={c.id}
+                        className="hover:bg-[#F3F4F1]/60 transition-colors"
+                      >
+                        <td className="pl-5 pr-2 py-3.5 align-middle whitespace-nowrap">
+                          <span className="font-mono text-[13px] font-medium text-[#1A1C1A]">
+                            {c.code}
+                          </span>
                         </td>
-                        <td className="py-3 px-4 font-medium text-gray-800">
-                          {c.name}
+                        <td className="px-2.5 py-3.5 align-middle">
+                          <span className="text-sm text-[#1A1C1A]">
+                            {c.name}
+                          </span>
                         </td>
-                        <td className="py-3 px-4 text-gray-600">
-                          {c.programCode !== "-" ? c.programCode : "General"}
+                        <td className="px-2.5 py-3.5 align-middle whitespace-nowrap">
+                          <span className="text-[13px] text-[#414844]">
+                            {c.programCode || c.programName || "General"}
+                          </span>
                         </td>
-                        <td className="py-3 px-4 text-gray-600">
-                          {c.credits} Credits
+                        <td className="px-2.5 py-3.5 align-middle whitespace-nowrap">
+                          <span className="text-[13px] text-[#1A1C1A] tabular-nums">
+                            {c.credits || 4} Cr
+                          </span>
                         </td>
-                        <td className="py-3 px-4 text-gray-600">
-                          {c.yearOfOffering || "-"}
+                        <td className="px-2.5 py-3.5 align-middle whitespace-nowrap">
+                          <span className="font-mono text-[13px] text-[#414844] tabular-nums">
+                            {c.yearOfOffering || "—"}
+                          </span>
                         </td>
-                        <td className="py-3 px-4 font-semibold text-gray-900">
-                          {c.yearOfRevision || "-"}
+                        <td className="px-2.5 py-3.5 align-middle whitespace-nowrap">
+                          <span className="font-mono text-[13px] text-[#1A1C1A] tabular-nums">
+                            {c.yearOfRevision || "—"}
+                          </span>
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="px-2.5 py-3.5 align-middle whitespace-nowrap">
                           {rev5Info.isRevised ? (
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
-                                  rev5Info.isMulti
-                                    ? "bg-gray-900 text-white border-gray-900"
-                                    : "bg-gray-100 text-gray-800 border-gray-200"
-                                }`}
-                              >
-                                {rev5Info.isMulti
-                                  ? `Revised ${rev5Info.count}× in 5 yrs`
-                                  : "Revised in 5 yrs"}
-                              </span>
-                            </div>
+                            <span className="inline-flex items-center rounded-full bg-[#DDE4DE] text-[#012D1D] px-2.5 py-1 text-xs font-semibold whitespace-nowrap">
+                              {rev5Info.isMulti
+                                ? `Revised ${rev5Info.count}× in 5 yrs`
+                                : "Revised in 5 yrs"}
+                            </span>
                           ) : (
-                            <span className="text-gray-400 text-[11px]">
+                            <span className="inline-flex items-center rounded-full bg-[#F3F4F1] border border-[#C1C8C2] text-[#414844] px-2.5 py-1 text-xs font-semibold whitespace-nowrap">
                               Not revised in 5 yrs
                             </span>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-gray-600">
-                          {focusList.length > 0
-                            ? focusList.join(", ")
-                            : "General Course"}
+                        <td className="px-2.5 py-3.5 align-middle max-w-[140px]">
+                          <span className="text-[13px] text-[#414844]">
+                            {focusList.length > 0
+                              ? focusList.join(", ")
+                              : "General Course"}
+                          </span>
                         </td>
-                        <td className="py-3 px-4 text-right">
-                          <button
-                            onClick={() => setHistoryModalCourse(c)}
-                            className="text-gray-900 hover:text-black font-semibold underline underline-offset-2"
-                            title="View revision history records"
-                          >
-                            History
-                          </button>
+                        <td className="pl-2 pr-5 py-3.5 align-middle text-center whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setHistoryModalCourse(c)}
+                              title="Revision History"
+                              aria-label={`Revision History for ${c.code}`}
+                              className="w-8 h-8 rounded-full bg-[#F3F4F1] border border-[#C1C8C2] text-[#414844] inline-flex items-center justify-center transition-colors hover:bg-[#E8E8E5] hover:text-[#1A1C1A]"
+                            >
+                              <History className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(c)}
+                              title="Edit Course"
+                              aria-label={`Edit ${c.code}`}
+                              className="w-8 h-8 rounded-full bg-[#DDE4DE] text-[#012D1D] inline-flex items-center justify-center transition-colors hover:bg-[#012D1D] hover:text-white"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteCourseTarget(c)}
+                              title="Delete Course"
+                              aria-label={`Delete ${c.code}`}
+                              className="w-8 h-8 rounded-full bg-[#FFDAD6]/60 text-[#BA1A1A] inline-flex items-center justify-center transition-colors hover:bg-[#BA1A1A] hover:text-white"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        </section>
+      </div>
 
-
-        {/* 1. Modal: Choice between "New Course" and "Course Update" */}
-        <Dialog open={isChoiceModalOpen} onOpenChange={setIsChoiceModalOpen}>
-          <DialogContent className="max-w-md bg-white rounded-xl p-6 border-gray-200 text-gray-900">
-            <DialogHeader>
-              <DialogTitle className="text-base font-bold text-gray-900">
-                Course Management Action
-              </DialogTitle>
-              <DialogDescription className="text-xs text-gray-500">
-                Select whether you want to add a brand new course or update an existing syllabus course
+      {/* 1. Modal: Add New Course / Edit Course (Stitch Card) */}
+      <Dialog open={isCourseFormOpen} onOpenChange={setIsCourseFormOpen}>
+        <DialogContent className="w-[95vw] sm:max-w-[640px] max-h-[90vh] overflow-y-auto rounded-[20px] bg-white border border-[#C1C8C2] p-6 sm:p-8 text-[#1A1C1A]">
+          <DialogHeader>
+            <DialogTitle className="font-headline text-[22px] font-semibold text-[#1A1C1A]">
+              {editingCourse ? "Edit Course" : "Add New Course"}
+            </DialogTitle>
+            {editingCourse && (
+              <DialogDescription className="text-xs text-[#414844]">
+                Update course details, syllabus revision year, and NAAC focus attributes.
               </DialogDescription>
-            </DialogHeader>
+            )}
+          </DialogHeader>
 
-            <div className="grid grid-cols-2 gap-3.5 my-4">
-              {/* Option A: New Course */}
-              <button
-                type="button"
-                onClick={handleSelectNewCourse}
-                className="p-4 border-2 border-gray-200 hover:border-gray-900 bg-white hover:bg-gray-50 rounded-xl text-left transition-all group"
-              >
-                <div className="w-8 h-8 rounded-lg bg-gray-100 group-hover:bg-gray-900 group-hover:text-white flex items-center justify-center font-bold text-xs mb-2 transition-colors">
-                  +
-                </div>
-                <h3 className="font-bold text-xs text-gray-900">New Course</h3>
-                <p className="text-[11px] text-gray-500 mt-1 leading-snug">
-                  Add a newly introduced course. Offering year will automatically become the initial revision year.
-                </p>
-              </button>
-
-              {/* Option B: Course Update */}
-              <button
-                type="button"
-                onClick={handleSelectCourseUpdate}
-                className="p-4 border-2 border-gray-200 hover:border-gray-900 bg-white hover:bg-gray-50 rounded-xl text-left transition-all group"
-              >
-                <div className="w-8 h-8 rounded-lg bg-gray-100 group-hover:bg-gray-900 group-hover:text-white text-gray-800 flex items-center justify-center font-bold text-xs mb-2 transition-colors">
-                  ↻
-                </div>
-                <h3 className="font-bold text-xs text-gray-900">Course Update</h3>
-                <p className="text-[11px] text-gray-500 mt-1 leading-snug">
-                  Search existing courses and update their syllabus revision year with full historical records.
-                </p>
-              </button>
-            </div>
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsChoiceModalOpen(false)}
-                className="text-xs h-8 rounded-md"
-              >
-                Cancel
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-
-        {/* 2. Modal: New Course / Edit Course Form */}
-        <Dialog open={isCourseFormOpen} onOpenChange={setIsCourseFormOpen}>
-          <DialogContent className="max-w-md bg-white rounded-xl p-6 border-gray-200 text-gray-900">
-            <DialogHeader>
-              <DialogTitle className="text-base font-bold text-gray-900">
-                {editingCourse ? "Edit Course" : "Add New Course"}
-              </DialogTitle>
-              <DialogDescription className="text-xs text-gray-500">
-                {editingCourse
-                  ? "Update course attributes and revision year"
-                  : "For new courses, the offering year is automatically set as the revision year"}
-              </DialogDescription>
-            </DialogHeader>
-
-            <form onSubmit={handleSubmitCourse} className="space-y-3.5 mt-2 text-xs">
+          <form onSubmit={handleSubmitCourse} className="space-y-5 mt-2">
+            {/* Course Identity */}
+            <div className="space-y-3">
               <div className="space-y-1">
-                <Label htmlFor="courseName" className="font-semibold text-gray-700">
+                <label className="text-xs font-semibold text-[#1A1C1A] block">
                   Course Name *
-                </Label>
-                <Input
-                  id="courseName"
+                </label>
+                <input
+                  type="text"
+                  required
                   placeholder="e.g. Advanced Data Structures"
                   value={formData.name}
                   onChange={(e) =>
                     setFormData({ ...formData, name: e.target.value })
                   }
-                  required
-                  className="text-xs border-gray-200 rounded-md"
+                  className="w-full rounded-xl bg-[#F3F4F1] border border-[#C1C8C2] px-3.5 py-2 text-sm text-[#1A1C1A] focus:bg-white focus:outline-none focus:border-[#012D1D]"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <Label htmlFor="courseCode" className="font-semibold text-gray-700">
+                  <label className="text-xs font-semibold text-[#1A1C1A] block">
                     Course Code *
-                  </Label>
-                  <Input
-                    id="courseCode"
+                  </label>
+                  <input
+                    type="text"
+                    required
                     placeholder="e.g. CS201"
                     value={formData.code}
                     onChange={(e) =>
                       setFormData({ ...formData, code: e.target.value })
                     }
-                    required
-                    className="text-xs border-gray-200 rounded-md uppercase"
+                    className="w-full rounded-xl bg-[#F3F4F1] border border-[#C1C8C2] px-3.5 py-2 font-mono text-sm uppercase text-[#1A1C1A] focus:bg-white focus:outline-none focus:border-[#012D1D]"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <Label htmlFor="courseProg" className="font-semibold text-gray-700">
+                  <label className="text-xs font-semibold text-[#1A1C1A] block">
                     Programme
-                  </Label>
+                  </label>
                   <select
-                    id="courseProg"
                     value={formData.programId}
                     onChange={(e) =>
                       setFormData({ ...formData, programId: e.target.value })
                     }
-                    className="w-full h-9 px-3 border border-gray-200 rounded-md bg-white text-gray-700 text-xs focus:outline-none"
+                    className="w-full rounded-xl bg-[#F3F4F1] border border-[#C1C8C2] px-3 py-2 text-sm text-[#1A1C1A] focus:bg-white focus:outline-none focus:border-[#012D1D]"
                   >
-                    <option value="">Select Programme</option>
+                    <option value="">General</option>
                     {programs.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.code} - {p.name}
@@ -743,497 +746,499 @@ const CoursesView = () => {
                     ))}
                   </select>
                 </div>
-              </div>
 
-              {/* Year Configuration: Offering Year & Revision Year */}
-              <div className="p-3 bg-gray-50 rounded-lg border border-gray-200 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-gray-700 uppercase tracking-wider">
-                    Course Introduction & Revision
-                  </span>
-                  {!editingCourse && (
-                    <span className="text-[10px] bg-gray-200 text-gray-800 font-semibold px-2 py-0.5 rounded">
-                      Auto-synced for New Course
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label htmlFor="offeringYear" className="font-semibold text-gray-700">
-                      Offering Year *
-                    </Label>
-                    <Input
-                      id="offeringYear"
-                      type="number"
-                      min="1990"
-                      max="2035"
-                      placeholder="e.g. 2024"
-                      value={formData.yearOfOffering}
-                      onChange={(e) => handleOfferingYearChange(e.target.value)}
-                      required
-                      className="text-xs border-gray-200 rounded-md font-medium"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label htmlFor="revisionYear" className="font-semibold text-gray-700">
-                      Revision Year *
-                    </Label>
-                    <Input
-                      id="revisionYear"
-                      type="number"
-                      min="1990"
-                      max="2035"
-                      placeholder="e.g. 2024"
-                      value={formData.yearOfRevision}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          yearOfRevision: e.target.value,
-                        })
-                      }
-                      required
-                      className="text-xs border-gray-200 rounded-md font-bold text-gray-900"
-                    />
-                  </div>
-                </div>
-
-                <p className="text-[10px] text-gray-500">
-                  {editingCourse
-                    ? "Updating the revision year will automatically create an audit record in the course revision history."
-                    : "Offering Year and Revision Year will be recorded into the year-wise historical archive for NAAC."}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <Label htmlFor="credits" className="font-semibold text-gray-700">
+                  <label className="text-xs font-semibold text-[#1A1C1A] block">
                     Credits
-                  </Label>
-                  <Input
-                    id="credits"
+                  </label>
+                  <input
                     type="number"
                     min="1"
-                    max="10"
-                    placeholder="4"
+                    max="12"
                     value={formData.credits}
                     onChange={(e) =>
                       setFormData({ ...formData, credits: e.target.value })
                     }
-                    className="text-xs border-gray-200 rounded-md"
+                    className="w-full rounded-xl bg-[#F3F4F1] border border-[#C1C8C2] px-3.5 py-2 font-mono text-sm tabular-nums text-[#1A1C1A] focus:bg-white focus:outline-none focus:border-[#012D1D]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <hr className="border-[#C1C8C2]" />
+
+            {/* Introduction & Revision */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-[#1A1C1A]">
+                  Introduction &amp; Revision
+                </h3>
+                {!editingCourse && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DDE4DE] text-[#012D1D] px-2.5 py-0.5 text-[11px] font-semibold">
+                    <RefreshCw className="w-3 h-3" />
+                    Auto-synced for New Course
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-[#1A1C1A] block">
+                    Offering Year *
+                  </label>
+                  <input
+                    type="number"
+                    min="1990"
+                    max="2035"
+                    required
+                    value={formData.yearOfOffering}
+                    onChange={(e) => handleOfferingYearChange(e.target.value)}
+                    className="w-full rounded-xl bg-[#F3F4F1] border border-[#C1C8C2] px-3.5 py-2 font-mono text-sm tabular-nums text-[#1A1C1A] focus:bg-white focus:outline-none focus:border-[#012D1D]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-[#1A1C1A] block">
+                    Revision Year *
+                  </label>
+                  <input
+                    type="number"
+                    min="1990"
+                    max="2035"
+                    required
+                    value={formData.yearOfRevision}
+                    onChange={(e) =>
+                      setFormData({ ...formData, yearOfRevision: e.target.value })
+                    }
+                    className="w-full rounded-xl bg-[#F3F4F1] border border-[#C1C8C2] px-3.5 py-2 font-mono text-sm tabular-nums text-[#1A1C1A] focus:bg-white focus:outline-none focus:border-[#012D1D]"
                   />
                 </div>
               </div>
 
-              {/* NAAC Focus Checkboxes */}
-              <div className="p-3 bg-gray-50 border border-gray-200 rounded-md space-y-2">
-                <p className="font-semibold text-gray-800">
-                  NAAC Criterion 1.1.2 Focus Attributes:
-                </p>
-                <div className="space-y-1.5 text-gray-700">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={formData.isEmployability}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          isEmployability: e.target.checked,
-                        })
-                      }
-                      className="rounded border-gray-300"
-                    />
-                    <span>Focuses on Employability</span>
-                  </label>
+              <p className="text-xs text-[#414844]">
+                Offering Year and Revision Year will be recorded into the year-wise historical archive for NAAC.
+              </p>
+            </div>
 
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={formData.isSkillDev}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          isSkillDev: e.target.checked,
-                        })
-                      }
-                      className="rounded border-gray-300"
-                    />
-                    <span>Focuses on Skill Development</span>
-                  </label>
+            <hr className="border-[#C1C8C2]" />
 
-                  <label className="flex items-center gap-2 cursor-pointer">
+            {/* NAAC Criterion 1.1.2 Focus Attributes */}
+            <div className="space-y-2.5">
+              <h3 className="text-sm font-semibold text-[#1A1C1A]">
+                For NAAC Criterion 1.1.2
+              </h3>
+              <div className="grid grid-cols-3 gap-2.5">
+                {[
+                  { key: "isEmployability", label: "Employability" },
+                  { key: "isSkillDev", label: "Skill Development" },
+                  { key: "isEntrepreneurship", label: "Entrepreneurship" },
+                ].map((item) => (
+                  <label key={item.key} className="cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={formData.isEntrepreneurship}
+                      checked={formData[item.key]}
                       onChange={(e) =>
                         setFormData({
                           ...formData,
-                          isEntrepreneurship: e.target.checked,
+                          [item.key]: e.target.checked,
                         })
                       }
-                      className="rounded border-gray-300"
+                      className="sr-only"
                     />
-                    <span>Focuses on Entrepreneurship</span>
+                    <span
+                      className={`h-full rounded-xl border p-3.5 flex flex-col justify-center text-xs font-semibold transition-colors ${
+                        formData[item.key]
+                          ? "bg-[#DDE4DE] border-[#012D1D] text-[#012D1D]"
+                          : "bg-[#F3F4F1] border-[#C1C8C2] text-[#1A1C1A] hover:bg-[#E8E8E5]"
+                      }`}
+                    >
+                      {item.label}
+                    </span>
                   </label>
-                </div>
+                ))}
               </div>
+            </div>
 
-              {/* NAAC Criterion 1.3.2 Focus Attributes */}
-              <div className="p-3 bg-indigo-50/60 border border-indigo-100 rounded-md space-y-2">
-                <div className="flex items-center justify-between">
-                  <p className="font-semibold text-indigo-900 text-xs uppercase tracking-wider">
-                    NAAC Criterion 1.3.2 Attributes:
-                  </p>
-                  <span className="text-[10px] bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded font-bold">
-                    NAAC 1.3.2
+            <hr className="border-[#C1C8C2]" />
+
+            {/* NAAC Criterion 1.3.2 Attributes */}
+            <div className="space-y-2.5">
+              <h3 className="text-sm font-semibold text-[#1A1C1A]">
+                For NAAC Criterion 1.3.2
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.isValueAdded}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        isValueAdded: e.target.checked,
+                      })
+                    }
+                    className="sr-only"
+                  />
+                  <span
+                    className={`h-full rounded-xl border p-3.5 flex items-start gap-2.5 transition-colors ${
+                      formData.isValueAdded
+                        ? "bg-[#DDE4DE] border-[#012D1D]"
+                        : "bg-[#F3F4F1] border-[#C1C8C2] hover:bg-[#E8E8E5]"
+                    }`}
+                  >
+                    <Award className="w-4 h-4 text-[#012D1D] shrink-0 mt-0.5" />
+                    <span className="flex flex-col gap-0.5">
+                      <span className="text-xs font-semibold text-[#1A1C1A]">
+                        Value-Added Course (VAC)
+                      </span>
+                      <span className="text-[11px] text-[#414844]">
+                        Interdisciplinary &amp; life skills
+                      </span>
+                    </span>
                   </span>
-                </div>
-                <div className="space-y-1.5 text-gray-700 text-xs">
-                  <label className="flex items-center gap-2 cursor-pointer hover:text-gray-900">
-                    <input
-                      type="checkbox"
-                      checked={formData.isValueAdded}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          isValueAdded: e.target.checked,
-                        })
-                      }
-                      className="rounded border-gray-300 text-indigo-600"
-                    />
-                    <span className="font-medium">Value-Added Course (VAC)</span>
-                  </label>
+                </label>
 
-                  <label className="flex items-center gap-2 cursor-pointer hover:text-gray-900">
-                    <input
-                      type="checkbox"
-                      checked={formData.isOnlineMOOC}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          isOnlineMOOC: e.target.checked,
-                        })
-                      }
-                      className="rounded border-gray-300 text-indigo-600"
-                    />
-                    <span className="font-medium">Online MOOC / SWAYAM / NPTEL Course</span>
-                  </label>
-                </div>
-                <p className="text-[10px] text-indigo-600/80 pt-0.5">
-                  Check if this course is a Value-Added or MOOC course completed by students for NAAC 1.3.2 reporting.
-                </p>
+                <label className="cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.isOnlineMOOC}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        isOnlineMOOC: e.target.checked,
+                      })
+                    }
+                    className="sr-only"
+                  />
+                  <span
+                    className={`h-full rounded-xl border p-3.5 flex items-start gap-2.5 transition-colors ${
+                      formData.isOnlineMOOC
+                        ? "bg-[#DDE4DE] border-[#012D1D]"
+                        : "bg-[#F3F4F1] border-[#C1C8C2] hover:bg-[#E8E8E5]"
+                    }`}
+                  >
+                    <MonitorPlay className="w-4 h-4 text-[#012D1D] shrink-0 mt-0.5" />
+                    <span className="flex flex-col gap-0.5">
+                      <span className="text-xs font-semibold text-[#1A1C1A]">
+                        Online MOOC / SWAYAM / NPTEL
+                      </span>
+                      <span className="text-[11px] text-[#414844]">
+                        Completed by students
+                      </span>
+                    </span>
+                  </span>
+                </label>
               </div>
+              <p className="text-xs text-[#414844]">
+                Check if this course is a Value-Added or MOOC course completed by students.
+              </p>
+            </div>
 
-              <DialogFooter className="pt-3 gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsCourseFormOpen(false)}
-                  className="text-xs h-8 rounded-md"
-                  disabled={isSubmitting}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  className="bg-gray-900 hover:bg-gray-800 text-white text-xs h-8 rounded-md"
-                  disabled={isSubmitting}
-                >
-                  {isSubmitting
-                    ? "Saving..."
-                    : editingCourse
-                    ? "Update Course"
-                    : "Add Course"}
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+            <DialogFooter className="pt-3 border-t border-[#C1C8C2] gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsCourseFormOpen(false)}
+                className="rounded-full text-xs border-[#C1C8C2]"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={isSubmitting}
+                className="rounded-full text-sm px-5 bg-[#012D1D] hover:bg-[#1B4332] text-white gap-1.5"
+              >
+                <PlusCircle className="w-4 h-4" />
+                {isSubmitting
+                  ? "Saving..."
+                  : editingCourse
+                  ? "Update Course"
+                  : "Add Course"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
-        {/* 3. Modal: Course Update (Search Courses & Update Revision Year) */}
-        <Dialog open={isUpdateListModalOpen} onOpenChange={setIsUpdateListModalOpen}>
-          <DialogContent className="max-w-2xl bg-white rounded-xl p-6 border-gray-200 text-gray-900">
-            <DialogHeader>
-              <DialogTitle className="text-base font-bold text-gray-900">
-                Course Update & Revision Manager
-              </DialogTitle>
-              <DialogDescription className="text-xs text-gray-500">
-                Search courses offered by the department and update syllabus revision years
-              </DialogDescription>
-            </DialogHeader>
+      {/* 2. Modal: Course Revision Manager (Stitch Card) */}
+      <Dialog
+        open={isUpdateListModalOpen}
+        onOpenChange={setIsUpdateListModalOpen}
+      >
+        <DialogContent className="w-[95vw] sm:max-w-4xl max-h-[85vh] overflow-y-auto rounded-[20px] bg-white border border-[#C1C8C2] p-6 sm:p-7 text-[#1A1C1A]">
+          <DialogHeader>
+            <DialogTitle className="font-headline text-xl font-semibold text-[#1A1C1A]">
+              Course Revision Manager
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#414844]">
+              Search courses offered by the department and update syllabus revision years.
+            </DialogDescription>
+          </DialogHeader>
 
-            <div className="space-y-3 mt-2">
-              {/* Search Bar within Update Modal */}
-              <div>
-                <Input
-                  type="text"
-                  placeholder="Search course by name, code, or programme..."
+          <div className="space-y-4 mt-2">
+            {/* Search Bar */}
+            <div className="flex items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-[#414844] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
                   value={updateSearch}
                   onChange={(e) => setUpdateSearch(e.target.value)}
-                  className="text-xs border-gray-200 rounded-md bg-white"
+                  placeholder="Search course by name, code, or programme..."
+                  className="w-full rounded-full bg-[#F3F4F1] border border-[#C1C8C2] pl-10 pr-4 py-2 text-sm text-[#1A1C1A] placeholder:text-[#414844] focus:bg-white focus:outline-none focus:border-[#012D1D]"
                 />
               </div>
-
-              {/* Course Revision Quick Form (If a course is selected for revision) */}
-              {selectedCourseForRevision && (
-                <form
-                  onSubmit={handleSaveRevision}
-                  className="p-3 bg-gray-50 border border-gray-300 rounded-xl space-y-2.5 text-xs animate-in fade-in"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-gray-900">
-                      Update Revision Year for: {selectedCourseForRevision.code} - {selectedCourseForRevision.name}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCourseForRevision(null)}
-                      className="text-gray-400 hover:text-gray-600 text-xs font-semibold"
-                    >
-                      ✕ Close Form
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                    <div>
-                      <Label className="text-[11px] text-gray-600">Offering Year</Label>
-                      <p className="font-semibold text-gray-800 mt-1">
-                        {selectedCourseForRevision.yearOfOffering || 2024}
-                      </p>
-                    </div>
-
-                    <div>
-                      <Label className="text-[11px] text-gray-600">New Revision Year *</Label>
-                      <Input
-                        type="number"
-                        min="1990"
-                        max="2035"
-                        value={revisionYearInput}
-                        onChange={(e) => setRevisionYearInput(e.target.value)}
-                        required
-                        className="h-8 text-xs border-gray-300 rounded-md font-bold text-gray-900 bg-white"
-                      />
-                    </div>
-
-                    <div className="col-span-2 sm:col-span-1">
-                      <Label className="text-[11px] text-gray-600">Revision Remarks / Note</Label>
-                      <Input
-                        type="text"
-                        placeholder="e.g. BoS approved 20% revision"
-                        value={revisionRemarks}
-                        onChange={(e) => setRevisionRemarks(e.target.value)}
-                        className="h-8 text-xs border-gray-300 rounded-md bg-white"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end gap-2 pt-1">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setSelectedCourseForRevision(null)}
-                      className="text-xs h-7 rounded-md"
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="submit"
-                      disabled={isSavingRevision}
-                      className="bg-gray-900 hover:bg-gray-800 text-white text-xs h-7 rounded-md font-medium"
-                    >
-                      {isSavingRevision ? "Saving..." : "Save Revision Year"}
-                    </Button>
-                  </div>
-                </form>
-              )}
-
-              {/* Course List Table */}
-              <div className="border border-gray-200 rounded-lg overflow-hidden max-h-80 overflow-y-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-gray-50 border-b border-gray-200 text-gray-700 font-semibold sticky top-0">
-                    <tr>
-                      <th className="py-2.5 px-3">Code</th>
-                      <th className="py-2.5 px-3">Course Name</th>
-                      <th className="py-2.5 px-3">Programme</th>
-                      <th className="py-2.5 px-3">Offering Year</th>
-                      <th className="py-2.5 px-3">Revision Year</th>
-                      <th className="py-2.5 px-3 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {filteredCoursesForUpdate.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan="6"
-                          className="py-6 px-3 text-center text-gray-400 text-xs"
-                        >
-                          No courses match your search.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredCoursesForUpdate.map((course) => (
-                        <tr
-                          key={course.id}
-                          className={`hover:bg-gray-50 ${
-                            selectedCourseForRevision?.id === course.id
-                              ? "bg-gray-100"
-                              : ""
-                          }`}
-                        >
-                          <td className="py-2.5 px-3 font-bold text-gray-900">
-                            {course.code}
-                          </td>
-                          <td className="py-2.5 px-3 font-medium text-gray-800">
-                            {course.name}
-                          </td>
-                          <td className="py-2.5 px-3 text-gray-500">
-                            {course.programCode || "-"}
-                          </td>
-                          <td className="py-2.5 px-3 text-gray-600">
-                            {course.yearOfOffering || "-"}
-                          </td>
-                          <td className="py-2.5 px-3 font-bold text-gray-900">
-                            {course.yearOfRevision || "-"}
-                          </td>
-                          <td className="py-2.5 px-3 text-right space-x-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedCourseForRevision(course);
-                                setRevisionYearInput(
-                                  (course.yearOfRevision || new Date().getFullYear()).toString()
-                                );
-                                setRevisionRemarks("");
-                              }}
-                              className="px-2.5 py-1 text-[11px] bg-gray-900 hover:bg-gray-800 text-white rounded font-medium"
-                            >
-                              Update Revision
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEdit(course)}
-                              className="text-gray-500 hover:text-gray-800 font-medium text-[11px]"
-                            >
-                              Edit All
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <span className="rounded-full bg-[#F3F4F1] border border-[#C1C8C2] text-[#414844] px-3.5 py-2 text-xs font-semibold tabular-nums shrink-0">
+                {filteredCoursesForUpdate.length} Courses
+              </span>
             </div>
 
-            <DialogFooter className="mt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsUpdateListModalOpen(false)}
-                className="text-xs h-8 rounded-md"
+            {/* Inline Quick Revision Update Bar */}
+            {selectedCourseForRevision && (
+              <form
+                onSubmit={handleSaveRevision}
+                className="rounded-xl bg-[#DDE4DE]/60 border border-[#012D1D]/30 p-4 space-y-3"
               >
-                Close
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-
-        {/* 4. Modal: View Revision History Records for a Course */}
-        <Dialog
-          open={Boolean(historyModalCourse)}
-          onOpenChange={(open) => !open && setHistoryModalCourse(null)}
-        >
-          <DialogContent className="max-w-md bg-white rounded-xl p-6 border-gray-200 text-gray-900">
-            <DialogHeader>
-              <DialogTitle className="text-base font-bold text-gray-900">
-                Course Revision History • {historyModalCourse?.code}
-              </DialogTitle>
-              <DialogDescription className="text-xs text-gray-500">
-                {historyModalCourse?.name} — Timeline of introduction and syllabus revisions
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-3 mt-3 text-xs">
-              <div className="p-3 bg-gray-50 rounded-lg border border-gray-200 flex justify-between">
-                <div>
-                  <span className="text-gray-500">Offering Year:</span>{" "}
-                  <span className="font-bold text-gray-800">
-                    {historyModalCourse?.yearOfOffering || "-"}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#012D1D]">
+                    Updating Revision for: {selectedCourseForRevision.code} —{" "}
+                    {selectedCourseForRevision.name}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCourseForRevision(null)}
+                    className="text-xs text-[#414844] hover:text-[#1A1C1A] underline"
+                  >
+                    Cancel
+                  </button>
                 </div>
-                <div>
-                  <span className="text-gray-500">Current Revision:</span>{" "}
-                  <span className="font-bold text-gray-900">
-                    {historyModalCourse?.yearOfRevision || "-"}
-                  </span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="number"
+                    min="1990"
+                    max="2035"
+                    required
+                    value={revisionYearInput}
+                    onChange={(e) => setRevisionYearInput(e.target.value)}
+                    placeholder="Revision Year (e.g. 2026)"
+                    className="rounded-xl bg-white border border-[#C1C8C2] px-3 py-2 font-mono text-sm tabular-nums focus:outline-none focus:border-[#012D1D]"
+                  />
+                  <input
+                    type="text"
+                    value={revisionRemarks}
+                    onChange={(e) => setRevisionRemarks(e.target.value)}
+                    placeholder="Remarks (e.g. BoS approved syllabus update)"
+                    className="sm:col-span-2 rounded-xl bg-white border border-[#C1C8C2] px-3 py-2 text-sm focus:outline-none focus:border-[#012D1D]"
+                  />
                 </div>
+                <div className="flex justify-end">
+                  <Button
+                    type="submit"
+                    disabled={isSavingRevision}
+                    className="rounded-full text-xs bg-[#012D1D] hover:bg-[#1B4332] text-white"
+                  >
+                    {isSavingRevision ? "Saving..." : "Save Revision Year"}
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {/* Seamless Course List */}
+            <div className="rounded-xl border border-[#C1C8C2] divide-y divide-[#C1C8C2] overflow-hidden">
+              <div className="bg-[#F3F4F1] px-4 py-2.5 grid grid-cols-12 gap-2 items-center text-[11px] font-semibold text-[#414844] uppercase tracking-wider">
+                <span className="col-span-2">Code</span>
+                <span className="col-span-4">Course &amp; Programme</span>
+                <span className="col-span-3">Offering → Revision</span>
+                <span className="col-span-3 text-right">Actions</span>
               </div>
 
-              <div className="border border-gray-200 rounded-lg overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-gray-50 border-b border-gray-200 text-gray-700 font-semibold">
-                    <tr>
-                      <th className="py-2 px-3">Event</th>
-                      <th className="py-2 px-3">Year</th>
-                      <th className="py-2 px-3">Remarks</th>
-                      <th className="py-2 px-3 text-right">Logged At</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {historyModalCourse?.revisionHistory &&
-                    historyModalCourse.revisionHistory.length > 0 ? (
-                      historyModalCourse.revisionHistory.map((item) => (
-                        <tr key={item.id} className="hover:bg-gray-50">
-                          <td className="py-2 px-3">
-                            <span
-                              className="px-2 py-0.5 rounded text-[10px] font-semibold bg-gray-100 text-gray-800 border border-gray-300"
-                            >
-                              {item.eventType}
-                            </span>
-                          </td>
-                          <td className="py-2 px-3 font-bold text-gray-800">
-                            {item.revisionYear}
-                          </td>
-                          <td className="py-2 px-3 text-gray-500">
-                            {item.remarks || "-"}
-                          </td>
-                          <td className="py-2 px-3 text-right text-gray-400 text-[10px]">
-                            {new Date(item.createdAt).toLocaleDateString()}
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      <tr>
-                        <td
-                          colSpan="4"
-                          className="py-4 px-3 text-center text-gray-400"
-                        >
-                          No historical entries logged yet.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+              <div className="divide-y divide-[#C1C8C2] max-h-80 overflow-y-auto">
+                {filteredCoursesForUpdate.map((course) => (
+                  <div
+                    key={course.id}
+                    className="px-4 py-3 grid grid-cols-12 gap-2 items-center hover:bg-[#F3F4F1]/50 transition-colors"
+                  >
+                    <div className="col-span-2">
+                      <span className="font-mono text-xs rounded-lg bg-[#F3F4F1] border border-[#C1C8C2] text-[#1A1C1A] px-2 py-0.5 inline-block">
+                        {course.code}
+                      </span>
+                    </div>
+                    <div className="col-span-4 flex flex-col min-w-0">
+                      <span className="text-sm font-medium text-[#1A1C1A] truncate">
+                        {course.name}
+                      </span>
+                      <span className="text-xs text-[#414844]">
+                        {course.programName || "General"}
+                      </span>
+                    </div>
+                    <div className="col-span-3 flex items-center gap-1.5 font-mono text-xs tabular-nums">
+                      <span className="text-[#414844]">
+                        {course.yearOfOffering || "—"}
+                      </span>
+                      <ArrowRight className="w-3 h-3 text-[#414844]" />
+                      <span className="font-semibold text-[#1A1C1A]">
+                        {course.yearOfRevision || "—"}
+                      </span>
+                    </div>
+                    <div className="col-span-3 flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCourseForRevision(course);
+                          setRevisionYearInput(
+                            String(
+                              Math.max(
+                                (course.yearOfRevision || currentYear) + 1,
+                                currentYear
+                              )
+                            )
+                          );
+                          setRevisionRemarks("");
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#012D1D] hover:bg-[#1B4332] text-white px-3 py-1 text-xs font-medium transition-colors"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        Update Revision
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(course)}
+                        title="Edit all course details"
+                        className="w-8 h-8 rounded-full bg-[#F3F4F1] border border-[#C1C8C2] text-[#414844] inline-flex items-center justify-center hover:bg-[#DDE4DE] hover:text-[#012D1D] transition-colors"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
+          </div>
 
-            <DialogFooter className="mt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setHistoryModalCourse(null)}
-                className="text-xs h-8 rounded-md"
-              >
-                Close
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
+          <DialogFooter className="pt-3 border-t border-[#C1C8C2]">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsUpdateListModalOpen(false)}
+              className="rounded-full text-xs border-[#C1C8C2]"
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 3. Modal: View Revision History */}
+      <Dialog
+        open={Boolean(historyModalCourse)}
+        onOpenChange={(open) => {
+          if (!open) setHistoryModalCourse(null);
+        }}
+      >
+        <DialogContent className="w-[95vw] sm:max-w-lg rounded-[20px] bg-white border border-[#C1C8C2] p-6 text-[#1A1C1A]">
+          <DialogHeader>
+            <DialogTitle className="font-headline text-lg font-semibold text-[#1A1C1A]">
+              Course Revision History • {historyModalCourse?.code}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#414844]">
+              {historyModalCourse?.name}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="max-h-64 overflow-y-auto rounded-xl border border-[#C1C8C2] mt-2">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-[#F3F4F1] text-[#414844] border-b border-[#C1C8C2]">
+                <tr>
+                  <th className="py-2.5 px-3">Event</th>
+                  <th className="py-2.5 px-3">Year</th>
+                  <th className="py-2.5 px-3">Remarks</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#C1C8C2]">
+                {(historyModalCourse?.revisionHistory || []).length > 0 ? (
+                  historyModalCourse.revisionHistory.map((h, idx) => (
+                    <tr key={idx}>
+                      <td className="py-2 px-3 font-semibold text-[#1A1C1A]">
+                        {h.eventType}
+                      </td>
+                      <td className="py-2 px-3 font-mono tabular-nums">
+                        {h.revisionYear}
+                      </td>
+                      <td className="py-2 px-3 text-[#414844]">
+                        {h.remarks || "—"}
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td
+                      colSpan="3"
+                      className="py-4 px-3 text-center text-[#414844]"
+                    >
+                      No historical entries logged yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <DialogFooter className="pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setHistoryModalCourse(null)}
+              className="rounded-full text-xs border-[#C1C8C2]"
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 4. Modal: Delete Course Confirmation Card */}
+      <Dialog
+        open={Boolean(deleteCourseTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteCourseTarget(null);
+        }}
+      >
+        <DialogContent className="w-[95vw] sm:max-w-md rounded-[20px] bg-white border border-[#C1C8C2] p-6 text-[#1A1C1A]">
+          <DialogHeader>
+            <DialogTitle className="font-headline text-lg font-semibold text-[#1A1C1A]">
+              Delete Course
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#414844]">
+              Are you sure you want to delete{" "}
+              <span className="font-semibold text-[#1A1C1A]">
+                {deleteCourseTarget?.name}
+              </span>{" "}
+              ({deleteCourseTarget?.code})? Its revision history will also be removed.
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogFooter className="pt-3 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteCourseTarget(null)}
+              className="rounded-full text-xs border-[#C1C8C2]"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={isDeletingCourse}
+              onClick={confirmDeleteCourse}
+              className="rounded-full text-xs bg-[#BA1A1A] hover:bg-[#93000A] text-white"
+            >
+              {isDeletingCourse ? "Deleting..." : "Delete Course"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
 
 export default CoursesView;
-
-

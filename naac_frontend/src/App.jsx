@@ -1,34 +1,63 @@
-import React, { useEffect } from "react"
-import { Button } from "./components/ui/button"
-import { Route, Routes, useNavigate } from "react-router-dom"
-import Home from "./views/home"
-import Login from "./views/login"
-import DashboardLayout from "./layout/dashboardLayout"
-import { Toaster } from "react-hot-toast"
+import React from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { useSelector } from "react-redux";
+import Login from "./views/login";
+import DashboardLayout from "./layout/dashboardLayout";
+import { Toaster } from "react-hot-toast";
 
+const ProtectedRoute = ({ children }) => {
+  const { isAuthenticated } = useSelector((state) => state.auth);
+  const hasToken = Boolean(localStorage.getItem("access_token"));
+
+  if (!isAuthenticated && !hasToken) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+};
+
+const PublicRoute = ({ children }) => {
+  const { isAuthenticated } = useSelector((state) => state.auth);
+  const hasToken = Boolean(localStorage.getItem("access_token"));
+
+  if (isAuthenticated || hasToken) {
+    return <Navigate to="/dashboard" replace />;
+  }
+  return children;
+};
 
 function App() {
-  const navigate = useNavigate();
-  useEffect(()=>{
-    if(localStorage.getItem("access_token")){
-      // navigate to dashboard
-      navigate("/dashboard");
-    }else{
-      // navigate to login
-      navigate("/login");
-    }
-  },[])
-
   return (
     <>
       <Routes>
-        <Route path="/" element={<Login />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/dashboard/*" element={<DashboardLayout />} />
+        <Route
+          path="/"
+          element={
+            <PublicRoute>
+              <Login />
+            </PublicRoute>
+          }
+        />
+        <Route
+          path="/login"
+          element={
+            <PublicRoute>
+              <Login />
+            </PublicRoute>
+          }
+        />
+        <Route
+          path="/dashboard/*"
+          element={
+            <ProtectedRoute>
+              <DashboardLayout />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
-      <Toaster/>
+      <Toaster />
     </>
-  )
+  );
 }
 
-export default App
+export default App;

@@ -1,4 +1,4 @@
-﻿import Request from "@/config/apiConfig";
+import Request from "@/config/apiConfig";
 
 const getSubmissions = async (params) => {
   const query = new URLSearchParams(params).toString();
@@ -15,9 +15,25 @@ const saveSubmission = async (data) =>
     data,
   });
 
+const reviewSubmission = async (id, data) =>
+  Request({
+    url: `criterion/review/${id}`,
+    method: "PUT",
+    data,
+  });
+
+const reviewSubmissionGroup = async (data) =>
+  Request({
+    url: "criterion/review-group",
+    method: "PUT",
+    data,
+  });
+
 const CriterionService = {
   getSubmissions,
   saveSubmission,
+  reviewSubmission,
+  reviewSubmissionGroup,
 };
 
 export default CriterionService;

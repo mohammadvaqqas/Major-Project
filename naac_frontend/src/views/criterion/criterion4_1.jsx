@@ -3,6 +3,8 @@ import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import CriterionService from "@/service/criterionService";
+import SubmissionReviewBar from "@/components/SubmissionReviewBar";
+import useAcademicSessions from "@/hooks/useAcademicSessions";
 
 const ACADEMIC_YEARS = [
   "2025-26",
@@ -81,7 +83,11 @@ const Criterion4_1 = () => {
   const isAdmin = user?.role === "admin";
   const userDeptName = user?.department?.name || user?.username || "Department";
 
-  const [academicYear, setAcademicYear] = useState("2024-25");
+  const { sessions, activeYear } = useAcademicSessions((activeYr) => {
+    setAcademicYear(activeYr);
+  });
+  const [academicYear, setAcademicYear] = useState(activeYear);
+  const latestRequestRef = useRef(0);
   const [activeTab, setActiveTab] = useState("4.1.1"); // "4.1.1" or "4.1.2"
   const [selectedDeptId, setSelectedDeptId] = useState("all");
   const [departmentStatuses, setDepartmentStatuses] = useState([]);
@@ -192,6 +198,7 @@ const Criterion4_1 = () => {
 
   // Load All Submissions from Backend
   const loadCriterionData = async () => {
+    const reqId = ++latestRequestRef.current;
     setIsLoadingData(true);
     try {
       const res = await CriterionService.getSubmissions({
@@ -200,6 +207,7 @@ const Criterion4_1 = () => {
         ...(!isAdmin && user?.departmentId ? { departmentId: user.departmentId } : {}),
       });
 
+      if (reqId !== latestRequestRef.current) return;
       if (res?.data) {
         const { departments, data } = res.data;
         if (departments) setDepartmentStatuses(departments);
@@ -486,18 +494,19 @@ const Criterion4_1 = () => {
   }, [departmentStatuses]);
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900 p-6 space-y-6">
+    <div className="min-h-screen bg-slate-50 text-slate-900 p-6">
+      <div className="max-w-7xl mx-auto space-y-5">
       {/* 1. Navigation & Context Sub-Bar */}
-      <div className="flex items-center justify-between text-xs text-gray-500">
+      <div className="flex items-center justify-between text-xs text-slate-500">
         <button
           onClick={() => navigate("/dashboard")}
-          className="hover:text-black font-semibold transition-colors"
+          className="hover:text-slate-900 font-medium transition-colors"
         >
           ← Back to Dashboard
         </button>
         <div className="flex items-center gap-2">
-          <span className="font-semibold text-gray-900">
-            {isAdmin ? "Admin View Mode (Read Only)" : userDeptName}
+          <span className="font-semibold text-slate-800">
+            {isAdmin ? "Admin Review Mode" : userDeptName}
           </span>
           <span>•</span>
           <span>Academic Year {academicYear}</span>
@@ -505,25 +514,20 @@ const Criterion4_1 = () => {
       </div>
 
       {/* 2. Header Banner */}
-      <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 bg-gray-100 text-gray-900 rounded border border-gray-300">
-              Key Indicator 4.1
+            <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md border border-slate-200">
+              Criterion 4.1
             </span>
-            <span className="text-xs font-semibold px-2 py-0.5 bg-gray-100 text-gray-800 rounded border border-gray-200">
-              Physical Facilities (Total Weightage: 30 Marks)
+            <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+              Physical Facilities • Weightage: 30 Pts
             </span>
-            {isAdmin && (
-              <span className="text-xs font-semibold px-2 py-0.5 bg-gray-200 text-gray-800 rounded border border-gray-300">
-                Admin Observer Mode
-              </span>
-            )}
           </div>
-          <h1 className="text-2xl font-bold text-gray-900 mt-2">
-            Physical Facilities & Infrastructure Expenditure
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight mt-1">
+            Physical Facilities &amp; Infrastructure Expenditure
           </h1>
-          <p className="text-xs text-gray-600 mt-1 max-w-4xl leading-relaxed">
+          <p className="text-xs text-slate-500 mt-0.5 max-w-4xl leading-relaxed">
             {isAdmin
               ? "Review qualitative adequacy of teaching-learning & sports facilities (4.1.1) and audited financial expenditure for infrastructure augmentation (4.1.2)."
               : "Submit qualitative report on infrastructure adequacy (4.1.1) and audited year-wise financial expenditure for infrastructure augmentation (4.1.2)."}
@@ -532,15 +536,15 @@ const Criterion4_1 = () => {
 
         {/* Academic Year Selector */}
         <div className="flex items-center gap-2">
-          <label className="text-xs font-medium text-gray-600">Year:</label>
+          <label className="text-xs font-medium text-slate-600">Year:</label>
           <select
             value={academicYear}
             onChange={(e) => setAcademicYear(e.target.value)}
-            className="text-xs font-semibold bg-white border border-gray-300 rounded-lg px-3 py-1.5 focus:outline-none focus:border-black cursor-pointer"
+            className="text-xs font-semibold bg-white border border-slate-200 rounded-xl px-3 py-1.5 focus:outline-none focus:border-slate-400 cursor-pointer"
           >
-            {ACADEMIC_YEARS.map((yr) => (
-              <option key={yr} value={yr}>
-                {yr}
+            {sessions.map((s) => (
+              <option key={s.year} value={s.year}>
+                {s.year} {s.isActive ? "(Active)" : ""}
               </option>
             ))}
           </select>
@@ -736,6 +740,26 @@ const Criterion4_1 = () => {
           )}
         </div>
       )}
+
+      {/* IQAC Verification & Review Controls (Unified for 4.1) */}
+      {(() => {
+        const targetObj = isAdmin
+          ? selectedDeptId !== "all"
+            ? selectedDepartmentObj
+            : null
+          : departmentStatuses.find((d) => d.departmentId === user?.departmentId);
+        if (!targetObj) return null;
+        const groupSubs = [targetObj.sub411, targetObj.sub412].filter((s) => s?.id);
+        if (groupSubs.length === 0) return null;
+        return (
+          <SubmissionReviewBar
+            title="Criterion 4.1 Verification (4.1.1 & 4.1.2)"
+            submissions={groupSubs}
+            isAdmin={isAdmin}
+            onReviewed={loadCriterionData}
+          />
+        );
+      })()}
 
       {/* =========================================================================
           TAB 4.1.1 : PHYSICAL FACILITIES (QlM - 20 MARKS)
@@ -1374,6 +1398,7 @@ const Criterion4_1 = () => {
           )}
         </>
       )}
+      </div>
     </div>
   );
 };

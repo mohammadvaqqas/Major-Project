@@ -2,22 +2,34 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
+import {
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  MinusCircle,
+  Clock,
+  ChevronUp,
+  ChevronDown,
+  Upload,
+  FileCheck2,
+  X,
+  ShieldCheck,
+  Pencil,
+  ExternalLink,
+} from "lucide-react";
 import CriterionService from "@/service/criterionService";
-
-const ACADEMIC_YEARS = [
-  "2025-26",
-  "2024-25",
-  "2023-24",
-  "2022-23",
-  "2021-22",
-];
+import SubmissionReviewBar from "@/components/SubmissionReviewBar";
+import AdminCriterionDirectory, {
+  AdminSummaryKpiStrip,
+} from "@/components/AdminCriterionDirectory";
+import useAcademicSessions from "@/hooks/useAcademicSessions";
 
 const STAKEHOLDERS_OPTIONS = [
-  { id: "students", label: "Students", desc: "Enrolled UG/PG students" },
+  { id: "students", label: "Students", desc: "Enrolled UG / PG students" },
   { id: "teachers", label: "Teachers", desc: "Department faculty members" },
-  { id: "employers", label: "Employers", desc: "Recruiters & Industry leaders" },
+  { id: "employers", label: "Employers", desc: "Recruiters & industry leaders" },
   { id: "alumni", label: "Alumni", desc: "Graduated alumni community" },
-  { id: "academic_peers", label: "Academic Peers", desc: "Professors & subject experts from other universities" },
+  { id: "academic_peers", label: "Academic Peers", desc: "External subject experts" },
 ];
 
 const NAAC_OPTIONS = [
@@ -91,11 +103,16 @@ const Criterion1_4 = () => {
   const isAdmin = user?.role === "admin";
   const userDeptName = user?.department?.name || user?.username || "Department";
 
-  const [academicYear, setAcademicYear] = useState("2024-25");
+  const { sessions, activeYear } = useAcademicSessions((activeYr) => {
+    setAcademicYear(activeYr);
+  });
+  const [academicYear, setAcademicYear] = useState(activeYear);
+  const latestRequestRef = useRef(0);
   const [selectedDeptId, setSelectedDeptId] = useState("all");
   const [departmentStatuses, setDepartmentStatuses] = useState([]);
   const [allSubmissionsList, setAllSubmissionsList] = useState([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(true);
 
   // Storage keys for draft persistence (only for non-admin)
   const deptIdKey = user?.departmentId || user?.username || "default";
@@ -136,6 +153,7 @@ const Criterion1_4 = () => {
   };
   const wordsCount = countWords(description);
   const maxWords = 500;
+  const wordPct = Math.min(100, Math.round((wordsCount / maxWords) * 100));
 
   // Stakeholder toggle helper
   const toggleStakeholder = (id) => {
@@ -186,6 +204,7 @@ const Criterion1_4 = () => {
 
   // Load Submissions
   const loadCriterionData = async () => {
+    const reqId = ++latestRequestRef.current;
     setIsLoadingData(true);
     try {
       const res = await CriterionService.getSubmissions({
@@ -195,6 +214,7 @@ const Criterion1_4 = () => {
         ...(!isAdmin && user?.departmentId ? { departmentId: user.departmentId } : {}),
       });
 
+      if (reqId !== latestRequestRef.current) return;
       if (res?.data) {
         const { departments, data } = res.data;
         if (departments) setDepartmentStatuses(departments);
@@ -215,14 +235,12 @@ const Criterion1_4 = () => {
           );
 
           if (sub && sub.isSubmitted) {
-            // Officially submitted
             setDescription(sub.description || "");
             setIsSaved(true);
             setIsSubmitted(true);
             setIsEditing(false);
             setUpdatedAt(sub.updatedAt);
 
-            // Parse supportingDoc json
             if (sub.supportingDoc) {
               const doc = sub.supportingDoc;
               setSelectedOption(doc.selectedOption || "A");
@@ -243,7 +261,6 @@ const Criterion1_4 = () => {
             }
             setAdditionalFiles(sub.additionalFiles || []);
           } else if (sub && !sub.isSubmitted) {
-            // Draft in progress
             setIsSaved(true);
             setIsSubmitted(false);
             setIsEditing(false);
@@ -269,7 +286,6 @@ const Criterion1_4 = () => {
               setUpdatedAt(sub.updatedAt);
             }
           } else {
-            // No record
             if (!isAdmin) {
               const localSaved = localStorage.getItem(storageKey141);
               if (localSaved) {
@@ -468,864 +484,775 @@ const Criterion1_4 = () => {
     return { totalDepts, submittedCount, draftCount, notStartedCount };
   }, [departmentStatuses]);
 
+  const singleDocSlots = [
+    {
+      key: "atr",
+      title: "Action Taken Report (ATR) *",
+      subtitle: "Approved by BOS / Academic Council",
+      badge: "PDF",
+      dropLabel: "Upload Action Taken Report",
+      inputRef: atrInputRef,
+      file: actionTakenDoc,
+      setter: setActionTakenDoc,
+      type: "atr",
+    },
+    {
+      key: "analysis",
+      title: "Stakeholder Analysis Report *",
+      subtitle: "Graphs, ratings & percentage distribution",
+      badge: "PDF",
+      dropLabel: "Upload Analysis Report",
+      inputRef: analysisInputRef,
+      file: analysisDoc,
+      setter: setAnalysisDoc,
+      type: "analysis",
+    },
+    {
+      key: "minutes",
+      title: "Minutes of BOS / Academic Council",
+      subtitle: "Official curriculum revision minutes",
+      badge: "PDF",
+      dropLabel: "Upload Meeting Minutes",
+      inputRef: minutesInputRef,
+      file: minutesDoc,
+      setter: setMinutesDoc,
+      type: "minutes",
+    },
+  ];
+
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900 p-6 space-y-6">
-      {/* 1. Navigation & Context Sub-Bar */}
-      <div className="flex items-center justify-between text-xs text-gray-500">
-        <button
-          onClick={() => navigate("/dashboard")}
-          className="hover:text-black font-semibold transition-colors"
-        >
-          ← Back to Dashboard
-        </button>
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-gray-900">
-            {isAdmin ? "Admin View Mode (Read Only)" : userDeptName}
-          </span>
-          <span>•</span>
-          <span>Academic Year {academicYear}</span>
-        </div>
-      </div>
-
-      {/* 2. Header Banner */}
-      <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 bg-gray-100 text-gray-900 rounded border border-gray-300">
-              Key Indicator 1.4
-            </span>
-            <span className="text-xs font-semibold px-2 py-0.5 bg-gray-100 text-gray-800 rounded border border-gray-200">
-              Metric 1.4.1 (QnM)
-            </span>
-            <span className="text-xs font-bold px-2 py-0.5 bg-gray-900 text-white rounded">
-              Weightage: 20 Marks
-            </span>
-            {isAdmin && (
-              <span className="text-xs font-semibold px-2 py-0.5 bg-gray-200 text-gray-800 rounded border border-gray-300">
-                Admin Observer Mode
-              </span>
-            )}
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900 mt-2">
-            Feedback System & Curriculum Review
-          </h1>
-          <p className="text-xs text-gray-600 mt-1 max-w-4xl leading-relaxed">
-            {isAdmin
-              ? "Review and verify structured curriculum feedback collected by departments from stakeholders, action taken reports (ATR), and website hosting."
-              : "Structured feedback on curriculum and its transactions is regularly obtained from stakeholders and processed for quality enhancement."}
-          </p>
-        </div>
-
-        {/* Academic Year Selector */}
-        <div className="flex items-center gap-2">
-          <label className="text-xs font-medium text-gray-600">Year:</label>
-          <select
-            value={academicYear}
-            onChange={(e) => setAcademicYear(e.target.value)}
-            className="text-xs font-semibold bg-white border border-gray-300 rounded-lg px-3 py-1.5 focus:outline-none focus:border-black cursor-pointer"
+    <div className="min-h-screen bg-[#F9FAF6] text-[#1A1C1A] p-6">
+      <div className="max-w-7xl mx-auto flex flex-col gap-6">
+        {/* Back to Dashboard */}
+        <div className="flex items-center text-xs text-[#414844]">
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard")}
+            className="inline-flex items-center gap-1.5 hover:text-[#012D1D] font-medium transition-colors"
           >
-            {ACADEMIC_YEARS.map((yr) => (
-              <option key={yr} value={yr}>
-                {yr}
-              </option>
-            ))}
-          </select>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Dashboard</span>
+          </button>
         </div>
-      </div>
 
-      {/* 3. ADMIN EXCLUSIVE SECTION: Stats & Department Overview */}
-      {isAdmin && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-            <div className="p-3.5 bg-white border border-gray-200 rounded-xl shadow-sm">
-              <p className="text-[11px] text-gray-500 font-medium">Total Departments</p>
-              <p className="text-xl font-bold text-gray-900 mt-1">{adminSummary.totalDepts}</p>
-            </div>
-            <div className="p-3.5 bg-white border border-gray-200 rounded-xl shadow-sm">
-              <p className="text-[11px] text-gray-500 font-medium">Submitted (1.4.1)</p>
-              <p className="text-xl font-bold text-gray-900 mt-1">{adminSummary.submittedCount}</p>
-            </div>
-            <div className="p-3.5 bg-white border border-gray-200 rounded-xl shadow-sm">
-              <p className="text-[11px] text-gray-500 font-medium">In Draft / Progress</p>
-              <p className="text-xl font-bold text-gray-900 mt-1">{adminSummary.draftCount}</p>
-            </div>
-            <div className="p-3.5 bg-white border border-gray-200 rounded-xl shadow-sm">
-              <p className="text-[11px] text-gray-500 font-medium">Not Started</p>
-              <p className="text-xl font-bold text-gray-900 mt-1">{adminSummary.notStartedCount}</p>
-            </div>
-          </div>
+        {/* Criterion Overview Header Card */}
+        <section className="rounded-[20px] bg-white border border-[#C1C8C2] p-6 sm:p-8 shadow-sm flex flex-col gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center rounded-full bg-[#DDE4DE] text-[#012D1D] px-4 py-1 text-xs font-semibold uppercase tracking-wider">
+                  CRITERION 1.4
+                </span>
+                {isAdmin && (
+                  <span className="font-mono text-xs text-[#414844] tabular-nums">
+                    20 Weightage
+                  </span>
+                )}
+              </div>
 
-          {/* Department Filter for Admin */}
-          <div className="bg-white border border-gray-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-            <div>
-              <h2 className="text-sm font-bold text-gray-900">
-                Department Submission Filter
-              </h2>
-              <p className="text-xs text-gray-500">
-                Select a department to view its filled 1.4.1 data, claimed option, and attached documents in Read-Only mode.
+              <h1 className="font-headline text-2xl sm:text-[28px] leading-[36px] font-bold tracking-tight text-[#1A1C1A] mt-1">
+                Feedback System &amp; Curriculum Review
+              </h1>
+              <p className="text-sm text-[#414844] max-w-2xl">
+                {isAdmin
+                  ? "Search, filter by school, and inspect individual department submissions side-by-side without scrolling a full-page list."
+                  : "Structured feedback on curriculum and its transactions is regularly obtained from stakeholders and processed for quality enhancement."}
               </p>
             </div>
-            <select
-              value={selectedDeptId}
-              onChange={(e) => setSelectedDeptId(e.target.value)}
-              className="border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white font-semibold text-gray-900 outline-none focus:border-black min-w-[260px]"
-            >
-              <option value="all">-- All Departments Overview --</option>
-              {departmentStatuses.map((dept) => {
-                const s141 = dept.sub141?.status;
-                const label =
-                  s141 === "SUBMITTED"
-                    ? "✓ Submitted"
-                    : s141 === "DRAFT" || dept.sub141?.hasContent
-                    ? "• Draft"
-                    : "✕ Not Started";
-                return (
-                  <option key={dept.departmentId} value={dept.departmentId}>
-                    {dept.departmentName} ({label})
-                  </option>
-                );
-              })}
-            </select>
-          </div>
 
-          {/* If selectedDeptId === "all", show the consolidated table */}
-          {selectedDeptId === "all" && (
-            <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-gray-900">
-                  Institutional 1.4.1 Submissions Overview
-                </h3>
-                <span className="text-xs text-gray-500 font-medium">
-                  {departmentStatuses.length} Departments Registered
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {!isAdmin && (
+                <span className="inline-flex items-center rounded-full bg-[#F3F4F1] border border-[#C1C8C2] text-[#414844] px-4 py-1.5 font-mono text-xs tabular-nums">
+                  {isSubmitted ? 1 : 0} / 1 Submitted • 20 Weightage
                 </span>
-              </div>
+              )}
 
-              <div className="border border-gray-200 rounded-lg overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-gray-100 text-gray-700 font-bold border-b border-gray-200">
-                    <tr>
-                      <th className="py-2.5 px-3">#</th>
-                      <th className="py-2.5 px-3">Department</th>
-                      <th className="py-2.5 px-3">School</th>
-                      <th className="py-2.5 px-3 text-center">Status</th>
-                      <th className="py-2.5 px-3 text-center">Claimed Option</th>
-                      <th className="py-2.5 px-3 text-center">Score Claimed</th>
-                      <th className="py-2.5 px-3">Website Link</th>
-                      <th className="py-2.5 px-3 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200 bg-white">
-                    {departmentStatuses.map((dept, index) => {
-                      const s141 = dept.sub141?.status;
-                      const deptSub = allSubmissionsList.find(
-                        (s) => s.departmentId === dept.departmentId && s.criterionCode === "1.4.1"
-                      );
-                      const isDeptSub = deptSub?.isSubmitted;
-                      const optClaimed = isDeptSub ? deptSub?.supportingDoc?.selectedOption || "-" : "-";
-                      const scoreClaimed = isDeptSub ? deptSub?.supportingDoc?.scoreClaimed ?? "-" : "-";
-                      const webLink = isDeptSub ? deptSub?.supportingDoc?.websiteUrl || "" : "";
-
-                      return (
-                        <tr key={dept.departmentId} className="hover:bg-gray-50 transition-colors">
-                          <td className="py-2.5 px-3 text-gray-500">{index + 1}</td>
-                          <td className="py-2.5 px-3 font-semibold text-gray-900">
-                            {dept.departmentName}
-                            <span className="ml-1 text-[11px] text-gray-400 font-normal">
-                              ({dept.departmentCode})
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-gray-500">{dept.schoolName || "-"}</td>
-                          <td className="py-2.5 px-3 text-center">
-                            {s141 === "SUBMITTED" ? (
-                              <span className="inline-block px-2.5 py-0.5 bg-gray-900 text-white rounded text-[10px] font-bold">
-                                Submitted
-                              </span>
-                            ) : s141 === "DRAFT" || dept.sub141?.hasContent ? (
-                              <span className="inline-block px-2.5 py-0.5 bg-gray-200 text-gray-800 rounded text-[10px] font-medium">
-                                In Draft
-                              </span>
-                            ) : (
-                              <span className="text-gray-400 text-[11px]">Not Started</span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-center font-bold text-gray-900">
-                            {optClaimed !== "-" ? `Option ${optClaimed}` : "-"}
-                          </td>
-                          <td className="py-2.5 px-3 text-center font-bold text-gray-900">
-                            {scoreClaimed !== "-" ? `${scoreClaimed} / 20` : "-"}
-                          </td>
-                          <td className="py-2.5 px-3 max-w-[180px] truncate text-gray-500">
-                            {webLink ? (
-                              <a
-                                href={webLink.startsWith("http") ? webLink : `https://${webLink}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-gray-900 underline hover:text-black truncate"
-                              >
-                                {webLink} ↗
-                              </a>
-                            ) : (
-                              <span className="text-gray-400">-</span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedDeptId(dept.departmentId.toString())}
-                              className="text-gray-900 hover:text-black font-bold underline underline-offset-2"
-                            >
-                              View Submission →
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="p-3.5 bg-gray-50 border border-gray-200 rounded-lg text-center text-xs text-gray-500">
-                Click on "View Submission →" in the table above or use the dropdown to inspect a specific department's Criterion 1.4.1 submission in Read-Only Mode.
-              </div>
+              {/* Academic Year Selector */}
+              <label className="inline-flex items-center gap-2 rounded-full bg-[#F3F4F1] border border-[#C1C8C2] px-4 py-1.5 cursor-pointer transition-colors hover:border-[#012D1D]">
+                <span className="text-xs font-medium text-[#414844]">Year:</span>
+                <Calendar className="w-3.5 h-3.5 text-[#012D1D]" />
+                <select
+                  aria-label="Academic Year"
+                  value={academicYear}
+                  onChange={(e) => setAcademicYear(e.target.value)}
+                  className="bg-transparent border-none p-0 pr-2 text-xs font-semibold text-[#1A1C1A] focus:outline-none cursor-pointer"
+                >
+                  {sessions.map((s) => (
+                    <option key={s.year} value={s.year}>
+                      {s.year} {s.isActive ? "(Active)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
-          )}
-
-          {/* Department Selection Banner for Admin */}
-          {selectedDeptId !== "all" && (
-            <div className="flex items-center justify-between p-4 bg-gray-100 border border-gray-300 rounded-xl shadow-sm">
-              <div>
-                <p className="text-sm font-bold text-gray-900">
-                  Viewing Submission: {selectedDepartmentObj?.departmentName || `Department #${selectedDeptId}`}
-                </p>
-                <p className="text-xs text-gray-600">
-                  School: {selectedDepartmentObj?.schoolName || "University Academic Department"} • Mode:{" "}
-                  <span className="font-bold text-gray-900">Read-Only Observer</span>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedDeptId("all")}
-                className="text-xs font-bold px-3.5 py-2 bg-white hover:bg-gray-50 text-gray-900 rounded-lg border border-gray-400 shadow-sm transition"
-              >
-                ← View All Departments List
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 4. MAIN SUBMISSION VIEW */}
-      {/* CASE A: Admin selected a department that HAS NOT submitted yet */}
-      {isAdmin && selectedDeptId !== "all" && !isSubmitted && (
-        <div className="bg-white border border-gray-200 rounded-xl p-10 text-center shadow-sm space-y-4 max-w-3xl mx-auto my-6">
-          <div className="space-y-1.5">
-            <span className="inline-block px-3 py-1 bg-gray-200 text-gray-800 border border-gray-300 text-xs font-bold rounded">
-              Not Submitted
-            </span>
-            <h3 className="text-xl font-bold text-gray-900">
-              {selectedDepartmentObj?.departmentName || "Selected Department"} Has Not Submitted Yet
-            </h3>
-            <p className="text-xs text-gray-500 max-w-md mx-auto">
-              This department has not yet submitted their official Metric 1.4.1 Feedback System report to IQAC for the Academic Year {academicYear}.
-            </p>
           </div>
 
-          {isSaved ? (
-            <div className="p-3 bg-gray-50 border border-gray-300 rounded-lg text-xs text-gray-800 max-w-md mx-auto">
-              <strong>Draft in Progress:</strong> Department has saved a draft (last updated:{" "}
-              {updatedAt ? new Date(updatedAt).toLocaleDateString() : "recently"}), but final submission is pending.
-            </div>
-          ) : (
-            <div className="p-3 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-500 max-w-md mx-auto">
-              No submission or draft initiated by this department for {academicYear}.
-            </div>
+          {isAdmin && (
+            <AdminSummaryKpiStrip criterionLabel="1.4" summary={adminSummary} />
           )}
+        </section>
 
-          <div className="pt-2">
+        {/* ADMIN EXCLUSIVE: Filterable & Paginated Department Directory */}
+        {isAdmin && (
+          <AdminCriterionDirectory
+            departmentStatuses={departmentStatuses}
+            subKeys={["sub141"]}
+            selectedDeptId={selectedDeptId}
+            setSelectedDeptId={setSelectedDeptId}
+            summary={adminSummary}
+          />
+        )}
+
+        {/* IQAC Verification & Review Controls */}
+        {(() => {
+          const targetObj = isAdmin
+            ? selectedDeptId !== "all"
+              ? selectedDepartmentObj
+              : null
+            : departmentStatuses.find(
+                (d) => d.departmentId === user?.departmentId
+              );
+          if (!targetObj?.sub141?.id) return null;
+          return (
+            <SubmissionReviewBar
+              submission={{
+                ...targetObj.sub141,
+                isSubmitted: targetObj.sub141.status === "SUBMITTED",
+              }}
+              isAdmin={isAdmin}
+              onReviewed={loadCriterionData}
+            />
+          );
+        })()}
+
+        {/* ================================================================= */}
+        {/* METRIC 1.4.1 WORKSPACE CARD                                       */}
+        {/* ================================================================= */}
+        <article className="rounded-[20px] bg-white border border-[#C1C8C2] shadow-sm overflow-hidden flex flex-col">
+          {/* Card Header */}
+          <header
+            onClick={() => setIsExpanded(!isExpanded)}
+            className="px-6 sm:px-8 py-4 border-b border-[#C1C8C2] flex flex-wrap items-center justify-between gap-4 cursor-pointer hover:bg-[#F3F4F1]/50 transition-colors select-none"
+          >
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center rounded-full bg-[#012D1D] text-white px-3.5 py-1 font-mono text-xs font-medium tabular-nums">
+                1.4.1
+              </span>
+              <span className="text-sm font-medium text-[#1A1C1A]">
+                Quantitative Metric (QnM)
+              </span>
+              <span className="text-[#C1C8C2]" aria-hidden="true">
+                •
+              </span>
+              <span className="inline-flex items-center justify-center rounded-full bg-[#E8E8E5] text-[#1A1C1A] px-3.5 py-1 font-mono text-xs font-medium tabular-nums">
+                Weightage: 20
+              </span>
+
+              {isSubmitted ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1B4332] text-[#CFFBE2] px-3.5 py-1 text-xs font-medium">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Submitted</span>
+                </span>
+              ) : isSaved || description || websiteUrl ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DDE4DE] text-[#012D1D] px-3.5 py-1 text-xs font-medium">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Draft Saved</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFEDE5] text-[#682C00] px-3.5 py-1 text-xs font-medium">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Not Started</span>
+                </span>
+              )}
+
+              {updatedAt && (
+                <span className="text-xs text-[#414844]">
+                  (Updated: {new Date(updatedAt).toLocaleDateString()})
+                </span>
+              )}
+            </div>
+
             <button
               type="button"
-              onClick={() => setSelectedDeptId("all")}
-              className="px-4 py-2 bg-gray-900 hover:bg-black text-white text-xs font-semibold rounded-md shadow-sm transition"
+              aria-expanded={isExpanded}
+              className="inline-flex items-center justify-center gap-1.5 rounded-full text-[#414844] px-3.5 py-1.5 text-sm font-medium transition-colors hover:bg-[#F3F4F1] hover:text-[#1A1C1A]"
             >
-              ← Back to All Departments Overview
+              <span>{isExpanded ? "Hide" : "Open"}</span>
+              {isExpanded ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
             </button>
-          </div>
-        </div>
-      )}
+          </header>
 
-      {/* CASE B: Department user viewing their own form OR Admin viewing a SUBMITTED department */}
-      {(!isAdmin || (isAdmin && selectedDeptId !== "all" && isSubmitted)) && (
-        <div className="space-y-6">
-          {/* Top banner if Admin is reviewing submitted data */}
-          {isAdmin && isSubmitted && (
-            <div className="bg-gray-100 border border-gray-300 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold text-gray-900">
-                  Official Department Submission Verified
-                </p>
-                <p className="text-[11px] text-gray-600">
-                  Submitted on {updatedAt ? new Date(updatedAt).toLocaleString() : academicYear} • Claimed: Option {selectedOption} ({currentOptionInfo.score} Marks)
-                </p>
-              </div>
-              <span className="text-xs font-bold bg-gray-900 text-white px-3 py-1 rounded shadow-sm text-center">
-                Score: {currentOptionInfo.score} / 20 Marks
-              </span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Left Column: Form / Submitted Data (2 cols) */}
-            <div className="lg:col-span-2 space-y-6">
-              {/* Card: 5 Options Selector */}
-              <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-sm font-bold text-gray-900">
-                      1. Institutional Classification (Opt Any One)
-                    </h2>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      {isAdmin
-                        ? `Department's submitted classification for Academic Year ${academicYear}.`
-                        : `Select the level of feedback processing accomplished by your department in ${academicYear}.`}
-                    </p>
+          {isExpanded && (
+            <>
+              <div className="p-6 sm:p-8 flex flex-col gap-8">
+                {isAdmin && selectedDeptId === "all" ? (
+                  <div className="p-8 text-center bg-[#F3F4F1] border border-[#C1C8C2] rounded-[12px] text-xs text-[#414844]">
+                    Select a department from the overview table above to inspect its Criterion 1.4.1 feedback system submission.
                   </div>
-                  <div className="text-right">
-                    <span className="text-xs font-medium text-gray-500">Claimed Score:</span>
-                    <div className="text-base font-bold text-gray-900">
-                      {currentOptionInfo.score} / 20
-                    </div>
+                ) : isAdmin && selectedDeptId !== "all" && !isSubmitted ? (
+                  <div className="p-8 text-center bg-[#F3F4F1] border border-[#C1C8C2] rounded-[12px] text-xs text-[#414844]">
+                    This department has not submitted Criterion 1.4.1 for {academicYear} yet.
                   </div>
-                </div>
+                ) : (
+                  <>
+                    {/* Section 1: Institutional Classification (Opt Any One) */}
+                    <section
+                      className="flex flex-col gap-4"
+                      aria-labelledby="sec-classification-heading"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-4">
+                        <h2
+                          id="sec-classification-heading"
+                          className="text-[17px] font-semibold text-[#1A1C1A]"
+                        >
+                          1. Institutional Classification (Opt Any One)
+                        </h2>
 
-                <div className="space-y-2.5 pt-1">
-                  {NAAC_OPTIONS.map((opt) => {
-                    const isSelected = selectedOption === opt.key;
-                    return (
+                        <div className="inline-flex items-center gap-2 rounded-full bg-[#1B4332] text-[#CFFBE2] px-4 py-1 shrink-0">
+                          <span className="text-xs font-medium">
+                            Claimed Score:
+                          </span>
+                          <span className="font-mono text-sm font-semibold tabular-nums">
+                            {currentOptionInfo.score} / 20
+                          </span>
+                        </div>
+                      </div>
+
                       <div
-                        key={opt.key}
-                        onClick={() => !isReadOnly && handleSelectOption(opt.key)}
-                        className={`border rounded-xl p-3.5 transition-all ${
-                          isReadOnly ? "cursor-default" : "cursor-pointer"
-                        } ${
-                          isSelected
-                            ? "border-black bg-gray-50 shadow-sm"
-                            : isAdmin
-                            ? "border-gray-200 bg-white opacity-55"
-                            : "border-gray-200 bg-white hover:border-gray-400"
-                        }`}
+                        className="flex flex-col gap-2.5"
+                        role="radiogroup"
+                        aria-labelledby="sec-classification-heading"
                       >
-                        <div className="flex items-start gap-3">
-                          <div className="pt-0.5">
-                            <div
-                              className={`w-4 h-4 rounded-full flex items-center justify-center border transition-colors ${
+                        {NAAC_OPTIONS.map((opt) => {
+                          const isSelected = selectedOption === opt.key;
+                          return (
+                            <label
+                              key={opt.key}
+                              className={`rounded-[12px] p-4 flex items-start gap-3.5 transition-colors ${
+                                isReadOnly ? "cursor-default" : "cursor-pointer"
+                              } ${
                                 isSelected
-                                  ? "border-black bg-black text-white"
-                                  : "border-gray-400 bg-white"
+                                  ? "bg-white border border-[#012D1D] ring-1 ring-[#012D1D]"
+                                  : "bg-[#F3F4F1] border border-[#C1C8C2] hover:bg-white"
                               }`}
                             >
-                              {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-white"></span>}
+                              <input
+                                type="radio"
+                                name="classification"
+                                value={opt.key}
+                                checked={isSelected}
+                                disabled={isReadOnly}
+                                onChange={() => handleSelectOption(opt.key)}
+                                className="mt-1 accent-[#012D1D]"
+                              />
+                              <div className="flex-1 flex flex-col gap-2 min-w-0">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[15px] font-semibold text-[#1A1C1A]">
+                                    {opt.title}: {opt.description}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center rounded-full px-3.5 py-0.5 font-mono text-xs tabular-nums shrink-0 ${
+                                      isSelected
+                                        ? "bg-[#1B4332] text-[#CFFBE2]"
+                                        : "bg-[#E8E8E5] text-[#414844]"
+                                    }`}
+                                  >
+                                    {opt.badge}
+                                  </span>
+                                </div>
+
+                                <ul
+                                  className={`grid gap-x-6 gap-y-1 text-xs text-[#414844] ${
+                                    opt.requirements.length > 1
+                                      ? "grid-cols-1 md:grid-cols-2"
+                                      : "grid-cols-1"
+                                  }`}
+                                >
+                                  {opt.requirements.map((req, idx) => {
+                                    const isNegative =
+                                      req.startsWith("(") ||
+                                      req.startsWith("No ");
+                                    return (
+                                      <li
+                                        key={idx}
+                                        className="flex items-center gap-1.5"
+                                      >
+                                        {isNegative ? (
+                                          <MinusCircle className="w-3.5 h-3.5 text-[#414844] shrink-0" />
+                                        ) : (
+                                          <CheckCircle2 className="w-3.5 h-3.5 text-[#012D1D] shrink-0" />
+                                        )}
+                                        <span>{req}</span>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </section>
+
+                    <hr className="border-[#C1C8C2]" />
+
+                    {/* Section 2: Stakeholders Included in Feedback */}
+                    <section
+                      className="flex flex-col gap-4"
+                      aria-labelledby="sec-stakeholders-heading"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div className="flex flex-col gap-0.5">
+                          <h2
+                            id="sec-stakeholders-heading"
+                            className="text-[17px] font-semibold text-[#1A1C1A]"
+                          >
+                            2. Stakeholders Included in Feedback
+                          </h2>
+                          <p className="text-xs text-[#414844]">
+                            Select all stakeholder groups from whom curriculum feedback was gathered.
+                          </p>
+                        </div>
+
+                        <span className="inline-flex items-center rounded-full bg-[#DDE4DE] text-[#012D1D] px-3.5 py-1 font-mono text-xs tabular-nums">
+                          {selectedStakeholders.length} of 5 Active
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
+                        {STAKEHOLDERS_OPTIONS.map((st) => {
+                          const checked = selectedStakeholders.includes(st.id);
+                          return (
+                            <label
+                              key={st.id}
+                              className={`h-full rounded-[12px] p-4 flex items-start justify-between gap-2 transition-colors ${
+                                isReadOnly ? "cursor-default" : "cursor-pointer"
+                              } ${
+                                checked
+                                  ? "bg-white border border-[#012D1D] hover:bg-[#F3F4F1]"
+                                  : "bg-[#F3F4F1] border border-[#C1C8C2] hover:bg-white"
+                              }`}
+                            >
+                              <div className="flex flex-col gap-0.5">
+                                <span className="text-[15px] font-semibold text-[#1A1C1A]">
+                                  {st.label}
+                                </span>
+                                <span className="text-xs text-[#414844]">
+                                  {st.desc}
+                                </span>
+                              </div>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={isReadOnly}
+                                onChange={() => toggleStakeholder(st.id)}
+                                className="mt-0.5 w-4 h-4 rounded accent-[#012D1D]"
+                              />
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </section>
+
+                    <hr className="border-[#C1C8C2]" />
+
+                    {/* Section 3: Public Hosting & Feedback Mechanism Summary */}
+                    <section
+                      className="flex flex-col gap-5"
+                      aria-labelledby="sec-summary-heading"
+                    >
+                      <h2
+                        id="sec-summary-heading"
+                        className="text-[17px] font-semibold text-[#1A1C1A]"
+                      >
+                        3. Public Hosting &amp; Feedback Mechanism Summary
+                      </h2>
+
+                      {/* Institutional Website URL */}
+                      <div className="rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] p-4 flex flex-col gap-1">
+                        <label
+                          htmlFor="url-141"
+                          className="text-[15px] font-semibold text-[#1A1C1A]"
+                        >
+                          Institutional Website URL (Public Hosting)
+                        </label>
+                        <p className="text-xs text-[#414844]">
+                          Direct live hyperlink where stakeholder feedback forms, analysis reports, and Action Taken Reports (ATR) are publicly hosted.
+                        </p>
+                        {isReadOnly ? (
+                          <div className="mt-1.5 rounded-[12px] bg-white border border-[#C1C8C2] px-3.5 py-2 text-xs">
+                            {websiteUrl ? (
+                              <a
+                                href={
+                                  websiteUrl.startsWith("http")
+                                    ? websiteUrl
+                                    : `https://${websiteUrl}`
+                                }
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-semibold text-[#012D1D] hover:underline inline-flex items-center gap-1 break-all"
+                              >
+                                <span>{websiteUrl}</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
+                            ) : (
+                              <span className="text-[#717973] italic">
+                                No website URL provided.
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <input
+                            id="url-141"
+                            type="url"
+                            value={websiteUrl}
+                            onChange={(e) => {
+                              setWebsiteUrl(e.target.value);
+                              setIsSaved(false);
+                            }}
+                            placeholder="https://manuu.edu.in/iqac/feedback-system"
+                            className="mt-1.5 w-full rounded-[12px] bg-white border border-[#C1C8C2] px-3.5 py-2 text-xs text-[#1A1C1A] placeholder:text-[#414844] focus:border-[#012D1D] focus:ring-1 focus:ring-[#012D1D] focus:outline-none"
+                          />
+                        )}
+                      </div>
+
+                      {/* Qualitative Description */}
+                      <div className="flex flex-col gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-col gap-0.5">
+                            <label
+                              htmlFor="desc-141"
+                              className="text-[15px] font-semibold text-[#1A1C1A]"
+                            >
+                              Qualitative Description / Feedback Mechanism Summary
+                            </label>
+                            <span className="text-xs text-[#414844]">
+                              Summary of collection schedule, analysis methodology, BOS discussions, and curricular reforms adopted.
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-3 shrink-0">
+                            <span
+                              className={`font-mono text-xs tabular-nums ${
+                                wordsCount > maxWords
+                                  ? "text-[#BA1A1A] font-semibold"
+                                  : "text-[#414844]"
+                              }`}
+                            >
+                              Words:{" "}
+                              <strong className="text-[#1A1C1A] font-semibold">
+                                {wordsCount}
+                              </strong>{" "}
+                              / {maxWords}
+                            </span>
+                            <div
+                              className="w-24 h-1.5 rounded-full bg-[#E8E8E5] overflow-hidden"
+                              aria-hidden="true"
+                            >
+                              <div
+                                style={{ width: `${wordPct}%` }}
+                                className={`h-full rounded-full transition-all ${
+                                  wordsCount > maxWords
+                                    ? "bg-[#BA1A1A]"
+                                    : "bg-[#012D1D]"
+                                }`}
+                              />
                             </div>
                           </div>
-                          <div className="flex-1">
-                            <div className="flex items-center justify-between gap-2 flex-wrap">
-                              <span className="font-bold text-xs text-gray-900">
-                                {opt.title}: {opt.description}
+                        </div>
+
+                        {isReadOnly ? (
+                          <div className="min-h-[110px] p-4 text-sm bg-[#F3F4F1] border border-[#C1C8C2] rounded-[12px] whitespace-pre-wrap text-[#1A1C1A] leading-relaxed">
+                            {description.trim() ? (
+                              description
+                            ) : (
+                              <span className="text-[#717973] italic">
+                                No qualitative summary provided.
                               </span>
-                              <span className="text-[10px] px-2 py-0.5 rounded font-bold border border-gray-300 bg-gray-100 text-gray-800">
-                                {opt.badge}
+                            )}
+                          </div>
+                        ) : (
+                          <textarea
+                            id="desc-141"
+                            rows={4}
+                            value={description}
+                            onChange={(e) => {
+                              setDescription(e.target.value);
+                              setIsSaved(false);
+                            }}
+                            placeholder="Describe the feedback collection schedule, modalities (online/offline), analysis methodology, discussions in Board of Studies (BOS), and curricular reforms adopted..."
+                            className="w-full rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] px-4 py-3 text-sm text-[#1A1C1A] placeholder:text-[#414844] focus:bg-white focus:border-[#012D1D] focus:ring-1 focus:ring-[#012D1D] focus:outline-none resize-y"
+                          />
+                        )}
+                      </div>
+                    </section>
+
+                    <hr className="border-[#C1C8C2]" />
+
+                    {/* Section 4: NAAC Proofs & Supporting Documents */}
+                    <section
+                      className="flex flex-col gap-4"
+                      aria-labelledby="sec-docs-heading"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-col gap-0.5">
+                          <h2
+                            id="sec-docs-heading"
+                            className="text-[17px] font-semibold text-[#1A1C1A]"
+                          >
+                            4. NAAC Proofs &amp; Supporting Documents
+                          </h2>
+                          <p className="text-xs text-[#414844]">
+                            Upload consolidated PDFs and sample stakeholder feedback forms for IQAC verification.
+                          </p>
+                        </div>
+                        <span className="font-mono text-xs text-[#414844]">
+                          PDF Format
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+                        {singleDocSlots.map((slot) => (
+                          <div
+                            key={slot.key}
+                            className="h-full rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] p-4 flex flex-col justify-between gap-3"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex flex-col gap-0.5">
+                                <span className="text-[15px] font-semibold text-[#1A1C1A]">
+                                  {slot.title}
+                                </span>
+                                <span className="text-xs text-[#414844]">
+                                  {slot.subtitle}
+                                </span>
+                              </div>
+                              <span className="text-xs text-[#414844] shrink-0">
+                                {slot.badge}
                               </span>
                             </div>
-                            <ul className="mt-2 space-y-1">
-                              {opt.requirements.map((req, rIdx) => (
+
+                            {!isReadOnly && (
+                              <input
+                                type="file"
+                                ref={slot.inputRef}
+                                onChange={(e) => handleFileUpload(slot.type, e)}
+                                accept=".pdf"
+                                className="hidden"
+                              />
+                            )}
+
+                            {slot.file ? (
+                              <div className="rounded-[12px] bg-white border border-[#C1C8C2] px-3.5 py-2.5 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <FileCheck2 className="w-4 h-4 text-[#012D1D] shrink-0" />
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-medium text-[#1A1C1A] truncate">
+                                      {slot.file.name}
+                                    </p>
+                                    {slot.file.size && (
+                                      <p className="text-[10px] text-[#414844]">
+                                        {slot.file.size}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                                {!isReadOnly && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      slot.setter(null);
+                                      setIsSaved(false);
+                                    }}
+                                    aria-label="Remove file"
+                                    className="inline-flex items-center justify-center w-7 h-7 rounded-full text-[#414844] hover:bg-[#E8E8E5] hover:text-[#BA1A1A] transition-colors shrink-0"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            ) : isReadOnly ? (
+                              <p className="text-xs text-[#414844] italic py-1">
+                                No file uploaded.
+                              </p>
+                            ) : (
+                              <div
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => slot.inputRef.current?.click()}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    slot.inputRef.current?.click();
+                                  }
+                                }}
+                                className="rounded-[12px] bg-white border border-dashed border-[#717973] p-4 flex items-center gap-3 cursor-pointer transition-colors hover:bg-[#DDE4DE]"
+                              >
+                                <div className="w-9 h-9 rounded-full bg-[#F3F4F1] border border-[#C1C8C2] flex items-center justify-center text-[#012D1D] shrink-0">
+                                  <Upload className="w-4 h-4" />
+                                </div>
+                                <span className="text-xs font-medium text-[#1A1C1A]">
+                                  {slot.dropLabel}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+
+                        {/* 4. Sample Feedback Forms (Multiple Files) */}
+                        <div className="h-full rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] p-4 flex flex-col justify-between gap-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex flex-col gap-0.5">
+                              <span className="text-[15px] font-semibold text-[#1A1C1A]">
+                                Sample Feedback Forms
+                              </span>
+                              <span className="text-xs text-[#414844]">
+                                Filled stakeholder feedback samples
+                              </span>
+                            </div>
+                            <span className="text-xs text-[#414844] shrink-0">
+                              Multiple Files
+                            </span>
+                          </div>
+
+                          {!isReadOnly && (
+                            <>
+                              <input
+                                type="file"
+                                ref={addInputRef}
+                                onChange={handleAddAdditionalFiles}
+                                accept=".pdf,.doc,.docx,.xlsx"
+                                multiple
+                                className="hidden"
+                              />
+                              <div
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => addInputRef.current?.click()}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    addInputRef.current?.click();
+                                  }
+                                }}
+                                className="rounded-[12px] bg-white border border-dashed border-[#717973] p-4 flex items-center gap-3 cursor-pointer transition-colors hover:bg-[#DDE4DE]"
+                              >
+                                <div className="w-9 h-9 rounded-full bg-[#F3F4F1] border border-[#C1C8C2] flex items-center justify-center text-[#012D1D] shrink-0">
+                                  <Upload className="w-4 h-4" />
+                                </div>
+                                <span className="text-xs font-medium text-[#1A1C1A]">
+                                  Add Sample Forms / Files
+                                </span>
+                              </div>
+                            </>
+                          )}
+
+                          {additionalFiles.length === 0 ? (
+                            isReadOnly && (
+                              <p className="text-xs text-[#414844] italic py-1">
+                                No sample forms uploaded.
+                              </p>
+                            )
+                          ) : (
+                            <ul className="flex flex-col gap-1.5">
+                              {additionalFiles.map((item, idx) => (
                                 <li
-                                  key={rIdx}
-                                  className="text-[11px] text-gray-600 flex items-center gap-1.5"
+                                  key={item.id || idx}
+                                  className="rounded-[10px] bg-white border border-[#C1C8C2] px-3 py-2 flex items-center justify-between gap-2 text-xs"
                                 >
-                                  <span>•</span>
-                                  <span>{req}</span>
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <FileCheck2 className="w-4 h-4 text-[#012D1D] shrink-0" />
+                                    <span className="font-medium text-[#1A1C1A] truncate">
+                                      {item.name}
+                                    </span>
+                                  </div>
+                                  {!isReadOnly && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleRemoveAdditionalFile(item.id)
+                                      }
+                                      aria-label="Remove file"
+                                      className="inline-flex items-center justify-center w-6 h-6 rounded-full text-[#414844] hover:bg-[#E8E8E5] hover:text-[#BA1A1A] transition-colors shrink-0"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                 </li>
                               ))}
                             </ul>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Card: Stakeholders Covered */}
-              <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm space-y-4">
-                <div>
-                  <h2 className="text-sm font-bold text-gray-900">
-                    2. Stakeholders Included in Feedback ({selectedStakeholders.length} of 5 Active)
-                  </h2>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Curriculum feedback gathered from multiple stakeholder groups.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {STAKEHOLDERS_OPTIONS.map((stk) => {
-                    const active = selectedStakeholders.includes(stk.id);
-                    return (
-                      <div
-                        key={stk.id}
-                        onClick={() => !isReadOnly && toggleStakeholder(stk.id)}
-                        className={`border rounded-lg p-3 transition-all ${
-                          isReadOnly ? "cursor-default" : "cursor-pointer"
-                        } ${
-                          active
-                            ? "border-black bg-gray-50"
-                            : isAdmin
-                            ? "border-gray-200 bg-gray-50 opacity-60"
-                            : "border-gray-200 bg-white hover:border-gray-400"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-xs text-gray-900">{stk.label}</span>
-                          <input
-                            type="checkbox"
-                            checked={active}
-                            disabled={isReadOnly}
-                            onChange={() => {}}
-                            className="rounded text-black focus:ring-black h-3.5 w-3.5"
-                          />
-                        </div>
-                        <p className="text-[11px] text-gray-500 mt-0.5">{stk.desc}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Card: Institutional Website Link */}
-              <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm space-y-3">
-                <div>
-                  <h2 className="text-sm font-bold text-gray-900">
-                    3. Institutional Website URL (Public Hosting)
-                  </h2>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Direct live hyperlink where stakeholder feedback forms, analysis reports,
-                    and Action Taken Reports (ATR) are publicly hosted.
-                  </p>
-                </div>
-
-                <div className="flex gap-2">
-                  <input
-                    type="url"
-                    value={websiteUrl}
-                    disabled={isReadOnly}
-                    onChange={(e) => {
-                      setWebsiteUrl(e.target.value);
-                      setIsSaved(false);
-                    }}
-                    placeholder={
-                      isAdmin ? "No website link provided by department" : "https://university.ac.in/iqac/feedback-system"
-                    }
-                    className={`flex-1 border border-gray-300 rounded-lg px-3 py-2 text-xs text-gray-900 outline-none focus:border-black ${
-                      isReadOnly ? "bg-gray-50 text-gray-700 cursor-not-allowed" : "bg-white"
-                    }`}
-                  />
-                  {websiteUrl.trim() && (
-                    <a
-                      href={websiteUrl.startsWith("http") ? websiteUrl : `https://${websiteUrl}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3.5 py-2 bg-white hover:bg-gray-100 text-gray-900 text-xs font-semibold rounded-lg border border-gray-300 whitespace-nowrap"
-                    >
-                      Open Live Link ↗
-                    </a>
-                  )}
-                </div>
-              </div>
-
-              {/* Card: Narrative / Remarks (Word Limit: 500 words) */}
-              <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-sm font-bold text-gray-900">
-                      4. Qualitative Description / Feedback Mechanism Summary
-                    </h2>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      Summary of the process followed for curriculum feedback collection, analysis,
-                      and discussions in Board of Studies (BOS).
-                    </p>
-                  </div>
-                  <span
-                    className={`text-xs font-bold px-2.5 py-0.5 rounded border ${
-                      wordsCount > maxWords
-                        ? "bg-gray-900 text-white border-black"
-                        : "bg-gray-100 text-gray-800 border-gray-300"
-                    }`}
-                  >
-                    {wordsCount} / {maxWords} words
-                  </span>
-                </div>
-
-                <textarea
-                  rows={6}
-                  disabled={isReadOnly}
-                  value={description}
-                  onChange={(e) => {
-                    setDescription(e.target.value);
-                    setIsSaved(false);
-                  }}
-                  placeholder={
-                    isAdmin
-                      ? "No narrative description submitted by the department."
-                      : "Describe the feedback collection schedule, modalities (online/offline), analysis methodology, discussions in Board of Studies (BOS), and curricular reforms adopted..."
-                  }
-                  className={`w-full border border-gray-300 rounded-lg p-3 text-xs text-gray-900 outline-none focus:border-black leading-relaxed ${
-                    isReadOnly ? "bg-gray-50 text-gray-700 cursor-not-allowed" : "bg-white"
-                  }`}
-                />
-              </div>
-            </div>
-
-            {/* Right Column: Documents & Actions (1 col) */}
-            <div className="space-y-6">
-              {/* Document Display / Upload Card */}
-              <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm space-y-4">
-                <div className="flex items-center justify-between border-b pb-2">
-                  <h3 className="font-bold text-gray-900 text-xs uppercase tracking-wider">
-                    NAAC Proofs & Documents
-                  </h3>
-                  <span className="text-[11px] text-gray-500">PDF Format</span>
-                </div>
-
-                {/* Doc 1: Action Taken Report (ATR) */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-gray-800">
-                      1. Action Taken Report (ATR) *
-                    </span>
-                    {actionTakenDoc && (
-                      <span className="text-[11px] text-gray-700 font-semibold">[Attached]</span>
-                    )}
-                  </div>
-                  <p className="text-xs text-gray-500">
-                    Action taken on curriculum feedback approved by BOS / Academic Council.
-                  </p>
-
-                  {!isAdmin && (!isSubmitted || isEditing) && (
-                    <input
-                      ref={atrInputRef}
-                      type="file"
-                      accept=".pdf,.xlsx,.csv"
-                      onChange={(e) => handleFileUpload("atr", e)}
-                      className="hidden"
-                    />
-                  )}
-
-                  {actionTakenDoc ? (
-                    <div className="flex items-center justify-between p-2.5 bg-gray-50 border border-gray-200 rounded-lg text-xs">
-                      <div className="truncate max-w-[180px]">
-                        <p className="font-semibold text-gray-900 truncate">{actionTakenDoc.name}</p>
-                        <p className="text-gray-500 text-[11px]">{actionTakenDoc.size}</p>
-                      </div>
-                      {!isReadOnly ? (
-                        <button
-                          type="button"
-                          onClick={() => setActionTakenDoc(null)}
-                          className="text-gray-700 hover:text-black font-semibold text-xs px-1"
-                        >
-                          [Remove]
-                        </button>
-                      ) : (
-                        <span className="text-[10px] font-bold text-gray-800 bg-gray-200 px-2 py-0.5 rounded">
-                          Uploaded Doc
-                        </span>
-                      )}
-                    </div>
-                  ) : (
-                    isAdmin ? (
-                      <div className="p-3 text-xs text-gray-400 border border-dashed border-gray-200 rounded-lg bg-gray-50 italic text-center">
-                        No Action Taken Report uploaded.
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isReadOnly}
-                        onClick={() => atrInputRef.current?.click()}
-                        className="w-full border border-gray-300 hover:border-black rounded-lg p-2 text-xs text-gray-800 font-medium bg-white hover:bg-gray-50 text-center"
-                      >
-                        Upload Action Taken Report (PDF)
-                      </button>
-                    )
-                  )}
-                </div>
-
-                {/* Doc 2: Feedback Analysis Report */}
-                <div className="space-y-1.5 pt-2 border-t">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-gray-800">
-                      2. Stakeholder Analysis Report *
-                    </span>
-                    {analysisDoc && (
-                      <span className="text-[11px] text-gray-700 font-semibold">[Attached]</span>
-                    )}
-                  </div>
-                  <p className="text-xs text-gray-500">
-                    Statistical feedback analysis with graphs, ratings, and percentage distribution.
-                  </p>
-
-                  {!isAdmin && (!isSubmitted || isEditing) && (
-                    <input
-                      ref={analysisInputRef}
-                      type="file"
-                      accept=".pdf"
-                      onChange={(e) => handleFileUpload("analysis", e)}
-                      className="hidden"
-                    />
-                  )}
-
-                  {analysisDoc ? (
-                    <div className="flex items-center justify-between p-2.5 bg-gray-50 border border-gray-200 rounded-lg text-xs">
-                      <div className="truncate max-w-[180px]">
-                        <p className="font-semibold text-gray-900 truncate">{analysisDoc.name}</p>
-                        <p className="text-gray-500 text-[11px]">{analysisDoc.size}</p>
-                      </div>
-                      {!isReadOnly ? (
-                        <button
-                          type="button"
-                          onClick={() => setAnalysisDoc(null)}
-                          className="text-gray-700 hover:text-black font-semibold text-xs px-1"
-                        >
-                          [Remove]
-                        </button>
-                      ) : (
-                        <span className="text-[10px] font-bold text-gray-800 bg-gray-200 px-2 py-0.5 rounded">
-                          Uploaded Doc
-                        </span>
-                      )}
-                    </div>
-                  ) : (
-                    isAdmin ? (
-                      <div className="p-3 text-xs text-gray-400 border border-dashed border-gray-200 rounded-lg bg-gray-50 italic text-center">
-                        No Analysis Report uploaded.
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isReadOnly}
-                        onClick={() => analysisInputRef.current?.click()}
-                        className="w-full border border-gray-300 hover:border-black rounded-lg p-2 text-xs text-gray-800 font-medium bg-white hover:bg-gray-50 text-center"
-                      >
-                        Upload Analysis Report (PDF)
-                      </button>
-                    )
-                  )}
-                </div>
-
-                {/* Doc 3: Meeting Minutes */}
-                <div className="space-y-1.5 pt-2 border-t">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-gray-800">
-                      3. Minutes of BOS / Academic Council
-                    </span>
-                    {minutesDoc && (
-                      <span className="text-[11px] text-gray-700 font-semibold">[Attached]</span>
-                    )}
-                  </div>
-                  <p className="text-xs text-gray-500">
-                    Official minutes communicating stakeholder feedback to the curriculum revision committee.
-                  </p>
-
-                  {!isAdmin && (!isSubmitted || isEditing) && (
-                    <input
-                      ref={minutesInputRef}
-                      type="file"
-                      accept=".pdf"
-                      onChange={(e) => handleFileUpload("minutes", e)}
-                      className="hidden"
-                    />
-                  )}
-
-                  {minutesDoc ? (
-                    <div className="flex items-center justify-between p-2.5 bg-gray-50 border border-gray-200 rounded-lg text-xs">
-                      <div className="truncate max-w-[180px]">
-                        <p className="font-semibold text-gray-900 truncate">{minutesDoc.name}</p>
-                        <p className="text-gray-500 text-[11px]">{minutesDoc.size}</p>
-                      </div>
-                      {!isReadOnly ? (
-                        <button
-                          type="button"
-                          onClick={() => setMinutesDoc(null)}
-                          className="text-gray-700 hover:text-black font-semibold text-xs px-1"
-                        >
-                          [Remove]
-                        </button>
-                      ) : (
-                        <span className="text-[10px] font-bold text-gray-800 bg-gray-200 px-2 py-0.5 rounded">
-                          Uploaded Doc
-                        </span>
-                      )}
-                    </div>
-                  ) : (
-                    isAdmin ? (
-                      <div className="p-3 text-xs text-gray-400 border border-dashed border-gray-200 rounded-lg bg-gray-50 italic text-center">
-                        No Meeting Minutes uploaded.
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isReadOnly}
-                        onClick={() => minutesInputRef.current?.click()}
-                        className="w-full border border-gray-300 hover:border-black rounded-lg p-2 text-xs text-gray-800 font-medium bg-white hover:bg-gray-50 text-center"
-                      >
-                        Upload Meeting Minutes (PDF)
-                      </button>
-                    )
-                  )}
-                </div>
-
-                {/* Additional Files / Sample Forms */}
-                <div className="space-y-1.5 pt-2 border-t">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-gray-800">
-                      4. Sample Feedback Forms ({additionalFiles.length})
-                    </span>
-                  </div>
-
-                  {!isAdmin && (!isSubmitted || isEditing) && (
-                    <>
-                      <input
-                        ref={addInputRef}
-                        type="file"
-                        multiple
-                        accept=".pdf,.png,.jpg,.jpeg"
-                        onChange={handleAddAdditionalFiles}
-                        className="hidden"
-                      />
-                      <button
-                        type="button"
-                        disabled={isReadOnly}
-                        onClick={() => addInputRef.current?.click()}
-                        className="w-full border border-gray-300 hover:border-black rounded-lg p-2 text-xs text-gray-800 font-medium bg-white hover:bg-gray-50 text-center"
-                      >
-                        + Add Sample Forms / Files
-                      </button>
-                    </>
-                  )}
-
-                  {additionalFiles.length > 0 ? (
-                    <div className="space-y-1 max-h-32 overflow-y-auto pt-1">
-                      {additionalFiles.map((file) => (
-                        <div
-                          key={file.id}
-                          className="flex items-center justify-between px-2.5 py-1.5 bg-gray-50 rounded text-xs border border-gray-200"
-                        >
-                          <span className="truncate max-w-[170px] text-gray-800">{file.name}</span>
-                          {!isReadOnly ? (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveAdditionalFile(file.id)}
-                              className="text-gray-700 hover:text-black font-semibold text-xs px-1"
-                            >
-                              [Remove]
-                            </button>
-                          ) : (
-                            <span className="text-[10px] text-gray-500">{file.size}</span>
                           )}
                         </div>
-                      ))}
-                    </div>
-                  ) : (
-                    isAdmin && (
-                      <p className="text-xs text-gray-400 italic">No sample feedback forms attached.</p>
-                    )
-                  )}
-                </div>
+                      </div>
+                    </section>
+                  </>
+                )}
               </div>
 
-              {/* Submission / Status Action Box */}
-              <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                    Submission Status
-                  </span>
-                  <span
-                    className={`text-xs px-2.5 py-1 rounded font-bold ${
-                      isSubmitted
-                        ? "bg-gray-900 text-white"
-                        : isSaved
-                        ? "bg-gray-200 text-gray-800"
-                        : "bg-gray-100 text-gray-600"
-                    }`}
-                  >
-                    {isSubmitted
-                      ? "Submitted to IQAC"
-                      : isSaved
-                      ? "Saved Draft"
-                      : "Not Started"}
-                  </span>
-                </div>
-
-                {updatedAt && (
-                  <p className="text-xs text-gray-400">
-                    Last updated: {new Date(updatedAt).toLocaleString()}
-                  </p>
-                )}
-
-                {/* ADMIN VIEW MODE NOTICE */}
-                {isAdmin ? (
-                  <div className="p-3 bg-gray-50 border border-gray-300 rounded-lg space-y-1">
-                    <p className="text-xs font-bold text-gray-900">
-                      Admin Mode (Read Only)
-                    </p>
-                    <p className="text-xs text-gray-600 leading-relaxed">
-                      You are observing the data submitted by this department. Data input and edits can only be made by the respective Department account.
-                    </p>
+              {/* Unified Card Footer */}
+              {!isAdmin && (
+                <footer className="px-6 sm:px-8 py-4 bg-[#F3F4F1] border-t border-[#C1C8C2] flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-2 text-xs text-[#414844]">
+                    <ShieldCheck className="w-4 h-4 text-[#012D1D] shrink-0" />
+                    <span>
+                      Option {selectedOption} selected ({currentOptionInfo.score}{" "}
+                      / 20 Marks) • {selectedStakeholders.length} of 5
+                      stakeholders active
+                    </span>
                   </div>
-                ) : (
-                  /* DEPARTMENT ACTION BUTTONS */
-                  <div className="space-y-2 pt-2">
+
+                  <div className="flex flex-wrap items-center gap-2.5">
                     {isSubmitted && !isEditing ? (
                       <button
                         type="button"
                         onClick={() => setIsEditing(true)}
-                        className="w-full py-2.5 px-4 bg-white hover:bg-gray-50 text-gray-900 font-semibold text-xs rounded-md transition-colors border border-gray-400 shadow-sm"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full bg-white text-[#1A1C1A] border border-[#C1C8C2] px-5 py-2 text-sm font-medium transition-colors hover:bg-[#EEEEEB]"
                       >
-                        ✎ Edit Submission
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit Submission</span>
                       </button>
                     ) : (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => handleSave(false)}
-                          className="w-full py-2.5 px-4 bg-white hover:bg-gray-50 text-gray-900 font-medium text-xs rounded-md border border-gray-300 shadow-sm transition"
-                        >
-                          Save as Draft
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSave(true)}
-                          className="w-full py-2.5 px-4 bg-gray-900 hover:bg-black text-white font-medium text-xs rounded-md shadow-sm transition"
-                        >
-                          Submit to IQAC
-                        </button>
-                        {isEditing && (
+                        {isSubmitted && isEditing && (
                           <button
                             type="button"
                             onClick={() => {
                               setIsEditing(false);
                               loadCriterionData();
                             }}
-                            className="w-full py-2 px-4 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs rounded-md transition"
+                            className="inline-flex items-center justify-center rounded-full bg-white text-[#414844] border border-[#C1C8C2] px-5 py-2 text-sm font-medium transition-colors hover:bg-[#EEEEEB]"
                           >
                             Cancel Edit
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => handleSave(false)}
+                          className="inline-flex items-center justify-center rounded-full bg-white text-[#1A1C1A] border border-[#C1C8C2] px-5 py-2 text-sm font-medium transition-colors hover:bg-[#EEEEEB]"
+                        >
+                          Save 1.4.1 Draft
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSave(true)}
+                          className="inline-flex items-center justify-center rounded-full bg-[#012D1D] hover:bg-[#1B4332] text-white px-5 py-2 text-sm font-medium transition-colors active:scale-[0.99]"
+                        >
+                          {isSubmitted && isEditing
+                            ? "Update & Re-Submit 1.4.1"
+                            : "Submit 1.4.1"}
+                        </button>
                       </>
                     )}
                   </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+                </footer>
+              )}
+            </>
+          )}
+        </article>
+      </div>
     </div>
   );
 };

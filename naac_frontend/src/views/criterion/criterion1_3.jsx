@@ -3,37 +3,33 @@ import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import CriterionService from "@/service/criterionService";
+import UploadService from "@/service/uploadService";
+import SubmissionReviewBar from "@/components/SubmissionReviewBar";
+import AdminCriterionDirectory, {
+  AdminSummaryKpiStrip,
+  computeAdminSummary,
+} from "@/components/AdminCriterionDirectory";
+import useAcademicSessions from "@/hooks/useAcademicSessions";
 import ProgramService from "@/service/programService";
 import CourseService from "@/service/courseService";
 import {
+  ArrowLeft,
   FileText,
   Upload,
   CheckCircle2,
   Clock,
-  Building2,
   Calendar,
-  AlertCircle,
   ExternalLink,
-  Trash2,
-  Save,
-  Send,
-  Sparkles,
-  Layers,
-  GraduationCap,
+  X,
+  Zap,
+  BarChart3,
   Briefcase,
-  FlaskConical,
-  Compass,
-  Award,
-  BookOpen,
+  ChevronUp,
+  ChevronDown,
+  FileCheck2,
+  Info,
+  Pencil,
 } from "lucide-react";
-
-const ACADEMIC_YEARS = [
-  "2025-26",
-  "2024-25",
-  "2023-24",
-  "2022-23",
-  "2021-22",
-];
 
 const Criterion1_3 = () => {
   const navigate = useNavigate();
@@ -43,7 +39,11 @@ const Criterion1_3 = () => {
   const isAdmin = user?.role === "admin";
   const userDeptName = user?.department?.name || user?.username || "Department";
 
-  const [academicYear, setAcademicYear] = useState("2024-25");
+  const { sessions, activeYear } = useAcademicSessions((activeYr) => {
+    setAcademicYear(activeYr);
+  });
+  const [academicYear, setAcademicYear] = useState(activeYear);
+  const latestRequestRef = useRef(0);
   const [selectedDeptId, setSelectedDeptId] = useState("all");
   const [departmentStatuses, setDepartmentStatuses] = useState([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
@@ -82,17 +82,16 @@ const Criterion1_3 = () => {
   // =========================================================================
   // METRIC 1.3.2 (QnM) STATE - Weightage: 30
   // =========================================================================
-  const [count132, setCount132] = useState(""); // 1.3.2.1 count
+  const [count132, setCount132] = useState("");
   const [autoCalculatedInfo132, setAutoCalculatedInfo132] = useState(null);
   const [qualifyingItems132, setQualifyingItems132] = useState([]);
   const [isAutoCalculating132, setIsAutoCalculating132] = useState(false);
 
-  // 5 Documents for 1.3.2
-  const [docTemplate132, setDocTemplate132] = useState(null); // Institutional data template
-  const [docBrochure132, setDocBrochure132] = useState(null); // Programme brochure/notice with modules & outcomes
-  const [docAttendance132, setDocAttendance132] = useState(null); // List of students & attendance sheet
-  const [docCertificates132, setDocCertificates132] = useState(null); // Evidence of course completion certificates
-  const [webLink132, setWebLink132] = useState(""); // Institutional website link / public disclosure
+  const [docTemplate132, setDocTemplate132] = useState(null);
+  const [docBrochure132, setDocBrochure132] = useState(null);
+  const [docAttendance132, setDocAttendance132] = useState(null);
+  const [docCertificates132, setDocCertificates132] = useState(null);
+  const [webLink132, setWebLink132] = useState("");
   const [additionalFiles132, setAdditionalFiles132] = useState([]);
 
   const [isSaved132, setIsSaved132] = useState(false);
@@ -147,6 +146,7 @@ const Criterion1_3 = () => {
   // LOAD SUBMISSION DATA FROM BACKEND
   // =========================================================================
   const loadCriterionData = async () => {
+    const reqId = ++latestRequestRef.current;
     setIsLoadingData(true);
     try {
       const targetDeptId = isAdmin
@@ -159,6 +159,7 @@ const Criterion1_3 = () => {
       if (targetDeptId) params.departmentId = targetDeptId;
 
       const res = await CriterionService.getSubmissions(params);
+      if (reqId !== latestRequestRef.current) return;
       if (res?.data?.success) {
         const { data: submissions, departments } = res.data;
 
@@ -410,7 +411,6 @@ const Criterion1_3 = () => {
         setProgramsWithProjectsCount(String(eligible133.length));
         setEligibleProgramsList(eligible133);
 
-        // 1.3.2 Consolidated
         const diplomaCert = programs.filter(
           (p) => p.level === "Diploma" || p.level === "Certificate"
         );
@@ -424,7 +424,6 @@ const Criterion1_3 = () => {
             name: p.name,
             type: p.level === "Diploma" ? "Diploma Programme" : "Certificate Programme",
             source: "Programme Management",
-            badgeColor: "bg-blue-100 text-blue-800",
           })),
           ...vacMooc.map((c) => ({
             id: `course-${c.id}`,
@@ -432,7 +431,6 @@ const Criterion1_3 = () => {
             name: c.name,
             type: c.isValueAdded ? "Value-Added Course (VAC)" : "Online MOOC / SWAYAM / NPTEL",
             source: "Course Management",
-            badgeColor: c.isValueAdded ? "bg-amber-100 text-amber-800" : "bg-purple-100 text-purple-800",
           })),
         ];
 
@@ -444,9 +442,7 @@ const Criterion1_3 = () => {
     }
   };
 
-  // =========================================================================
-  // AUTO-CALCULATION FOR 1.3.2 (Diploma/Certificate Progs + VAC/MOOC Courses)
-  // =========================================================================
+  // AUTO-CALCULATION FOR 1.3.2
   const handleAutoCalculate132 = async () => {
     setIsAutoCalculating132(true);
     try {
@@ -454,21 +450,18 @@ const Criterion1_3 = () => {
       const params = { academicYear };
       if (deptId) params.departmentId = deptId;
 
-      // 1. Fetch Diploma & Certificate Programmes
       const progRes = await ProgramService.getAllPrograms(params);
       const programs = progRes?.data?.success ? progRes.data.data : [];
       const diplomaCertProgs = programs.filter(
         (p) => p.level === "Diploma" || p.level === "Certificate"
       );
 
-      // 2. Fetch Value Added & Online MOOC Courses
       const courseRes = await CourseService.getAllCourses(params);
       const courses = courseRes?.data?.success ? courseRes.data.data : [];
       const vacMoocCourses = courses.filter(
         (c) => c.isValueAdded || c.isOnlineMOOC
       );
 
-      // Unified qualifying list
       const combined = [
         ...diplomaCertProgs.map((p) => ({
           id: `prog-${p.id}`,
@@ -476,7 +469,6 @@ const Criterion1_3 = () => {
           name: p.name,
           type: p.level === "Diploma" ? "Diploma Programme" : "Certificate Programme",
           source: "Programme Management",
-          badgeColor: "bg-blue-100 text-blue-800",
         })),
         ...vacMoocCourses.map((c) => ({
           id: `course-${c.id}`,
@@ -484,7 +476,6 @@ const Criterion1_3 = () => {
           name: c.name,
           type: c.isValueAdded ? "Value-Added Course (VAC)" : "Online MOOC / SWAYAM / NPTEL",
           source: "Course Management",
-          badgeColor: c.isValueAdded ? "bg-amber-100 text-amber-800" : "bg-purple-100 text-purple-800",
         })),
       ];
 
@@ -509,9 +500,7 @@ const Criterion1_3 = () => {
     }
   };
 
-  // =========================================================================
   // AUTO-CALCULATION FOR 1.3.3
-  // =========================================================================
   const handleAutoCalculateFromDB = async () => {
     setIsAutoCalculating(true);
     try {
@@ -560,34 +549,23 @@ const Criterion1_3 = () => {
   };
 
   // File Upload Helper
-  const handleFileUpload = (e, setter, label) => {
+  const handleFileUpload = async (e, setter, label) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setter({
-        name: file.name,
-        size: (file.size / (1024 * 1024)).toFixed(2) + " MB",
-      });
-      toast.success(`${label} selected: ${file.name}`);
+    if (!file) return;
+    const toastId = toast.loading(`Uploading ${file.name}...`);
+    try {
+      const res = await UploadService.uploadFile(file, "naac/criterion_1_3");
+      if (res?.data?.success && res?.data?.data) {
+        setter(res.data.data);
+        toast.success(`${label} uploaded: ${res.data.data.name}`, { id: toastId });
+      } else {
+        toast.error(res?.data?.message || "Upload failed", { id: toastId });
+      }
+    } catch (error) {
+      toast.error(error?.data?.message || `Failed to upload ${label}`, { id: toastId });
     }
   };
 
-  const handleAddFiles = (e, setter, label, ref) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length > 0) {
-      const newItems = files.map((f, idx) => ({
-        id: Date.now() + idx,
-        name: f.name,
-        size: (f.size / (1024 * 1024)).toFixed(2) + " MB",
-      }));
-      setter((prev) => [...prev, ...newItems]);
-      toast.success(`${files.length} supplementary file(s) added`);
-    }
-    if (ref.current) ref.current.value = "";
-  };
-
-  // =========================================================================
-  // SAVE HANDLERS
-  // =========================================================================
   // Save 1.3.1
   const handleSave131 = async (isFinalSubmit = false) => {
     const payloadData = {
@@ -735,1126 +713,1258 @@ const Criterion1_3 = () => {
     }
   };
 
+  const adminSummary = useMemo(
+    () =>
+      computeAdminSummary(departmentStatuses, ["sub131", "sub132", "sub133"]),
+    [departmentStatuses]
+  );
+
   const selectedDepartmentObj = departmentStatuses.find(
     (d) => d.departmentId === parseInt(selectedDeptId)
   );
 
-  return (
-    <div className="min-h-screen bg-gray-50 text-gray-900 p-6">
-      <div className="max-w-5xl mx-auto space-y-5">
-        {/* Navigation & Context */}
-        <div className="flex items-center justify-between text-xs text-gray-500">
-          <button
-            onClick={() => navigate("/dashboard")}
-            className="hover:text-gray-900 font-medium transition-colors"
-          >
-            ← Back to Dashboard
-          </button>
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-gray-800">
-              {isAdmin ? "Admin View Mode (Read Only)" : userDeptName}
-            </span>
-            <span>•</span>
-            <span>Academic Year {academicYear}</span>
-          </div>
-        </div>
+  const submittedCount =
+    (isSubmitted131 ? 1 : 0) +
+    (isSubmitted132 ? 1 : 0) +
+    (isSubmitted133 ? 1 : 0);
 
-        {/* Top Header Card */}
-        <div className="bg-white border border-gray-200 rounded-xl p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider px-2 py-0.5 bg-indigo-50 text-indigo-800 rounded border border-indigo-200">
-                Criterion 1.3
-              </span>
-              <span className="text-xs font-semibold px-2 py-0.5 bg-gray-100 text-gray-700 rounded">
-                Total Weightage: 50
-              </span>
-              {isAdmin && (
-                <span className="text-xs font-semibold px-2 py-0.5 bg-gray-900 text-white rounded">
-                  Admin Observer Mode
-                </span>
+  const wordPct131 = Math.min(100, Math.round((words131 / maxWords131) * 100));
+
+  const docSlots132 = [
+    {
+      key: "template132",
+      title: "1. Institutional Data (Data Template) *",
+      badge: "Excel / PDF",
+      dropLabel: "Upload Data Template",
+      accept: ".xlsx,.xls,.csv,.pdf",
+      inputRef: docTemplateRef132,
+      file: docTemplate132,
+      setter: setDocTemplate132,
+      toastLabel: "Data Template",
+    },
+    {
+      key: "brochure132",
+      title: "2. Programme Brochure / Notice with Modules & Outcomes *",
+      badge: "PDF",
+      dropLabel: "Upload Brochure / Notice",
+      accept: ".pdf,.doc,.docx",
+      inputRef: docBrochureRef132,
+      file: docBrochure132,
+      setter: setDocBrochure132,
+      toastLabel: "Programme Brochure",
+    },
+    {
+      key: "attendance132",
+      title: "3. List of Students and Attendance Sheet *",
+      badge: "PDF / Excel",
+      dropLabel: "Upload Student & Attendance List",
+      accept: ".pdf,.xlsx,.xls",
+      inputRef: docAttendanceRef132,
+      file: docAttendance132,
+      setter: setDocAttendance132,
+      toastLabel: "Attendance Sheet",
+    },
+    {
+      key: "cert132",
+      title: "4. Evidence of Course Completion (Certificates) *",
+      badge: "PDF",
+      dropLabel: "Upload Certificates (PDF)",
+      accept: ".pdf",
+      inputRef: docCertificatesRef132,
+      file: docCertificates132,
+      setter: setDocCertificates132,
+      toastLabel: "Completion Certificates",
+    },
+  ];
+
+  const docSlots133 = [
+    {
+      key: "template133",
+      title: "Institutional Data Template *",
+      badge: "Excel / PDF",
+      dropLabel: "Upload Data Template",
+      accept: ".xlsx,.xls,.csv,.pdf",
+      inputRef: docTemplateRef133,
+      file: docTemplate133,
+      setter: setDocTemplate133,
+      toastLabel: "Data Template",
+    },
+    {
+      key: "bos133",
+      title: "BOS Approved Syllabus Copy *",
+      badge: "PDF",
+      dropLabel: "Upload Syllabus Copy",
+      accept: ".pdf,.doc,.docx",
+      inputRef: docBosSyllabusRef133,
+      file: docBosSyllabus133,
+      setter: setDocBosSyllabus133,
+      toastLabel: "BOS Syllabus Copy",
+    },
+    {
+      key: "letters133",
+      title: "Sample Internship Letters",
+      badge: "PDF",
+      dropLabel: "Upload Internship Letters",
+      accept: ".pdf",
+      inputRef: docInternshipLettersRef133,
+      file: docInternshipLetters133,
+      setter: setDocInternshipLetters133,
+      toastLabel: "Internship Letters",
+    },
+    {
+      key: "reports133",
+      title: "Sample Evaluated Reports",
+      badge: "PDF",
+      dropLabel: "Upload Evaluated Reports",
+      accept: ".pdf",
+      inputRef: docEvaluatedReportsRef133,
+      file: docEvaluatedReports133,
+      setter: setDocEvaluatedReports133,
+      toastLabel: "Evaluated Reports",
+    },
+  ];
+
+  const renderStatusBadge = (isSub, isSavedFlag, hasValue) => {
+    if (isSub) {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1B4332] text-[#CFFBE2] px-3.5 py-1 text-xs font-medium">
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          <span>Submitted</span>
+        </span>
+      );
+    }
+    if (isSavedFlag || hasValue) {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DDE4DE] text-[#012D1D] px-3.5 py-1 text-xs font-medium">
+          <Clock className="w-3.5 h-3.5" />
+          <span>Draft Saved</span>
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFEDE5] text-[#682C00] px-3.5 py-1 text-xs font-medium">
+        <Clock className="w-3.5 h-3.5" />
+        <span>Not Submitted</span>
+      </span>
+    );
+  };
+
+  const renderDocSlotCard = (slot, isLockedFlag, setSavedFlag) => (
+    <div
+      key={slot.key}
+      className="h-full rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] p-4 flex flex-col justify-between gap-3"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[14px] font-semibold text-[#1A1C1A]">
+          {slot.title}
+        </span>
+        <span className="text-xs text-[#414844] shrink-0">{slot.badge}</span>
+      </div>
+
+      {!isAdmin && !isLockedFlag && (
+        <input
+          type="file"
+          ref={slot.inputRef}
+          onChange={(e) => {
+            handleFileUpload(e, slot.setter, slot.toastLabel);
+            setSavedFlag(false);
+          }}
+          accept={slot.accept}
+          className="hidden"
+        />
+      )}
+
+      {slot.file ? (
+        <div className="rounded-[12px] bg-white border border-[#C1C8C2] px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <FileCheck2 className="w-4 h-4 text-[#012D1D] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-[#1A1C1A] truncate">
+                {slot.file.name}
+              </p>
+              {slot.file.size && (
+                <p className="text-[10px] text-[#414844]">{slot.file.size}</p>
               )}
             </div>
-            <h1 className="text-xl font-bold text-gray-900 mt-1">
-              Curriculum Enrichment
-            </h1>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Cross-cutting issues (1.3.1 • 15), Value-added/MOOCs courses (1.3.2 • 30), and Projects/Internships (1.3.3 • 5).
-            </p>
           </div>
-
-          {/* Academic Year Selector */}
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-medium text-gray-600">Year:</label>
-            <select
-              value={academicYear}
-              onChange={(e) => setAcademicYear(e.target.value)}
-              className="text-xs font-semibold bg-white border border-gray-300 rounded-lg px-3 py-1.5 focus:outline-none focus:border-gray-900"
-            >
-              {ACADEMIC_YEARS.map((yr) => (
-                <option key={yr} value={yr}>
-                  {yr}
-                </option>
-              ))}
-            </select>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {slot.file.url && (
+              <a
+                href={slot.file.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[11px] font-semibold text-[#012D1D] hover:underline inline-flex items-center gap-1"
+              >
+                <span>Open</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+            {!isAdmin && !isLockedFlag && (
+              <button
+                type="button"
+                onClick={() => {
+                  slot.setter(null);
+                  setSavedFlag(false);
+                }}
+                aria-label="Remove file"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-full text-[#414844] hover:bg-[#E8E8E5] hover:text-[#BA1A1A] transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
+      ) : isAdmin || isLockedFlag ? (
+        <p className="text-xs text-[#414844] italic py-1">No file uploaded.</p>
+      ) : (
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => slot.inputRef.current?.click()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              slot.inputRef.current?.click();
+            }
+          }}
+          className="rounded-[12px] bg-white border border-dashed border-[#717973] p-4 flex items-center gap-3 cursor-pointer transition-colors hover:bg-[#DDE4DE]"
+        >
+          <div className="w-9 h-9 rounded-full bg-[#F3F4F1] border border-[#C1C8C2] flex items-center justify-center text-[#012D1D] shrink-0">
+            <Upload className="w-4 h-4" />
+          </div>
+          <span className="text-xs font-medium text-[#1A1C1A]">
+            {slot.dropLabel}
+          </span>
+        </div>
+      )}
+    </div>
+  );
 
-        {/* ADMIN EXCLUSIVE: Department Filter & Submission Status Matrix */}
-        {isAdmin && (
-          <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-gray-100 pb-3">
-              <div>
-                <h2 className="text-sm font-bold text-gray-900">
-                  Department Submission Matrix • Criterion 1.3
-                </h2>
-                <p className="text-xs text-gray-500">
-                  Monitor departmental submissions for 1.3.1 (QlM • 15), 1.3.2 (QnM • 30), and 1.3.3 (QnM • 5).
-                </p>
+  return (
+    <div className="min-h-screen bg-[#F9FAF6] text-[#1A1C1A] p-6">
+      <div className="max-w-7xl mx-auto flex flex-col gap-6">
+        {/* Back to Dashboard */}
+        <div className="flex items-center text-xs text-[#414844]">
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard")}
+            className="inline-flex items-center gap-1.5 hover:text-[#012D1D] font-medium transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Dashboard</span>
+          </button>
+        </div>
+
+        {/* Criterion Overview Header Card */}
+        <section className="rounded-[20px] bg-white border border-[#C1C8C2] p-6 sm:p-8 shadow-sm flex flex-col gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center rounded-full bg-[#DDE4DE] text-[#012D1D] px-4 py-1 text-xs font-semibold uppercase tracking-wider">
+                  CRITERION 1.3
+                </span>
+                {isAdmin && (
+                  <span className="font-mono text-xs text-[#414844] tabular-nums">
+                    50 Weightage
+                  </span>
+                )}
               </div>
 
-              {/* Department Dropdown Filter */}
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="deptFilter"
-                  className="text-xs font-medium text-gray-700 whitespace-nowrap"
-                >
-                  Filter Department:
-                </label>
+              <h1 className="font-headline text-2xl sm:text-[28px] leading-[36px] font-bold tracking-tight text-[#1A1C1A] mt-1">
+                Curriculum Enrichment
+              </h1>
+              <p className="text-sm text-[#414844] max-w-2xl">
+                {isAdmin
+                  ? "Search, filter by school, and inspect individual department submissions side-by-side without scrolling a full-page list."
+                  : "Enter qualitative & quantitative metrics for 1.3.1, 1.3.2, and 1.3.3 and upload supporting documentation."}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {!isAdmin && (
+                <span className="inline-flex items-center rounded-full bg-[#F3F4F1] border border-[#C1C8C2] text-[#414844] px-4 py-1.5 font-mono text-xs tabular-nums">
+                  {submittedCount} / 3 Submitted • 50 Weightage
+                </span>
+              )}
+
+              {/* Academic Year Selector */}
+              <label className="inline-flex items-center gap-2 rounded-full bg-[#F3F4F1] border border-[#C1C8C2] px-4 py-1.5 cursor-pointer transition-colors hover:border-[#012D1D]">
+                <span className="text-xs font-medium text-[#414844]">Year:</span>
+                <Calendar className="w-3.5 h-3.5 text-[#012D1D]" />
                 <select
-                  id="deptFilter"
-                  value={selectedDeptId}
-                  onChange={(e) => setSelectedDeptId(e.target.value)}
-                  className="text-xs font-semibold bg-white border border-gray-300 rounded-lg px-3 py-2 min-w-[240px] focus:outline-none focus:border-gray-900"
+                  aria-label="Academic Year"
+                  value={academicYear}
+                  onChange={(e) => setAcademicYear(e.target.value)}
+                  className="bg-transparent border-none p-0 pr-2 text-xs font-semibold text-[#1A1C1A] focus:outline-none cursor-pointer"
                 >
-                  <option value="all">-- All Departments Overview --</option>
-                  {departmentStatuses.map((dept) => (
-                    <option key={dept.departmentId} value={dept.departmentId}>
-                      {dept.departmentName} ({dept.departmentCode})
+                  {sessions.map((s) => (
+                    <option key={s.year} value={s.year}>
+                      {s.year} {s.isActive ? "(Active)" : ""}
                     </option>
                   ))}
                 </select>
-              </div>
+              </label>
             </div>
-
-            {/* Matrix Table for All Departments */}
-            {selectedDeptId === "all" && (
-              <div className="overflow-x-auto border border-gray-200 rounded-lg">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-gray-50 text-gray-700 font-semibold border-b border-gray-200">
-                    <tr>
-                      <th className="py-2.5 px-3">Department</th>
-                      <th className="py-2.5 px-3">School</th>
-                      <th className="py-2.5 px-3 text-center">1.3.1 (QlM • 15)</th>
-                      <th className="py-2.5 px-3 text-center">1.3.2 (QnM • 30)</th>
-                      <th className="py-2.5 px-3 text-center">1.3.3 (QnM • 5)</th>
-                      <th className="py-2.5 px-3 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {departmentStatuses.map((dept) => {
-                      const s131 = dept.sub131?.status;
-                      const s132 = dept.sub132?.status;
-                      const s133 = dept.sub133?.status;
-                      const renderBadge = (status, hasContent) => {
-                        if (status === "SUBMITTED") {
-                          return (
-                            <span className="inline-block px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded text-[10px] font-bold">
-                              Submitted
-                            </span>
-                          );
-                        }
-                        if (status === "DRAFT" || hasContent) {
-                          return (
-                            <span className="inline-block px-2 py-0.5 bg-amber-100 text-amber-800 rounded text-[10px] font-medium">
-                              In Draft
-                            </span>
-                          );
-                        }
-                        return (
-                          <span className="text-gray-400 text-[11px]">
-                            Not Started
-                          </span>
-                        );
-                      };
-
-                      return (
-                        <tr key={dept.departmentId} className="hover:bg-gray-50">
-                          <td className="py-2.5 px-3 font-semibold text-gray-900">
-                            {dept.departmentName}
-                          </td>
-                          <td className="py-2.5 px-3 text-gray-500">
-                            {dept.schoolName || "-"}
-                          </td>
-                          <td className="py-2.5 px-3 text-center">
-                            {renderBadge(s131, dept.sub131?.hasContent)}
-                          </td>
-                          <td className="py-2.5 px-3 text-center">
-                            {renderBadge(s132, dept.sub132?.hasContent)}
-                          </td>
-                          <td className="py-2.5 px-3 text-center">
-                            {renderBadge(s133, dept.sub133?.hasContent)}
-                          </td>
-                          <td className="py-2.5 px-3 text-right">
-                            <button
-                              onClick={() =>
-                                setSelectedDeptId(dept.departmentId.toString())
-                              }
-                              className="text-indigo-600 hover:text-indigo-900 font-semibold underline underline-offset-2"
-                            >
-                              View Submission →
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
           </div>
+
+          {isAdmin && (
+            <AdminSummaryKpiStrip criterionLabel="1.3" summary={adminSummary} />
+          )}
+        </section>
+
+        {/* ADMIN EXCLUSIVE: Filterable & Paginated Department Directory */}
+        {isAdmin && (
+          <AdminCriterionDirectory
+            departmentStatuses={departmentStatuses}
+            subKeys={["sub131", "sub132", "sub133"]}
+            selectedDeptId={selectedDeptId}
+            setSelectedDeptId={setSelectedDeptId}
+            summary={adminSummary}
+          />
         )}
 
-        {/* Selected Department Banner for Admin */}
-        {isAdmin && selectedDeptId !== "all" && (
-          <div className="flex items-center justify-between p-3.5 bg-indigo-50 border border-indigo-200 rounded-xl">
-            <div>
-              <p className="text-xs font-bold text-indigo-950">
-                Viewing Submission:{" "}
-                {selectedDepartmentObj?.departmentName ||
-                  `Department #${selectedDeptId}`}
-              </p>
-              <p className="text-[11px] text-indigo-700">
-                School: {selectedDepartmentObj?.schoolName || "University Unit"}
-              </p>
-            </div>
-            <button
-              onClick={() => setSelectedDeptId("all")}
-              className="text-xs font-semibold px-3 py-1.5 border border-indigo-300 bg-white hover:bg-indigo-50 text-indigo-900 rounded-lg shadow-sm"
-            >
-              ← View All Departments List
-            </button>
-          </div>
-        )}
+        {/* IQAC Verification & Review Controls (Unified for 1.3) */}
+        {(() => {
+          const targetObj = isAdmin
+            ? selectedDeptId !== "all"
+              ? selectedDepartmentObj
+              : null
+            : departmentStatuses.find(
+                (d) => d.departmentId === user?.departmentId
+              );
+          if (!targetObj) return null;
+          const groupSubs = [
+            targetObj.sub131,
+            targetObj.sub132,
+            targetObj.sub133,
+          ].filter((s) => s?.id);
+          if (groupSubs.length === 0) return null;
+          return (
+            <SubmissionReviewBar
+              title="Criterion 1.3 Verification (1.3.1, 1.3.2 & 1.3.3)"
+              submissions={groupSubs}
+              isAdmin={isAdmin}
+              onReviewed={loadCriterionData}
+            />
+          );
+        })()}
 
-        {/* ========================================================================= */}
-        {/* SECTION 1.3.1 (QlM) - Cross-Cutting Issues (Weightage: 15)                */}
-        {/* ========================================================================= */}
-        <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
-          <div
+        {/* ================================================================= */}
+        {/* METRIC 1.3.1 WORKSPACE CARD                                       */}
+        {/* ================================================================= */}
+        <article className="rounded-[20px] bg-white border border-[#C1C8C2] shadow-sm overflow-hidden flex flex-col">
+          <header
             onClick={() =>
               setExpandedSection(expandedSection === "1.3.1" ? null : "1.3.1")
             }
-            className="p-5 cursor-pointer hover:bg-gray-50 transition-colors flex items-start justify-between gap-4 select-none"
+            className="px-6 sm:px-8 py-4 border-b border-[#C1C8C2] flex flex-wrap items-center justify-between gap-4 cursor-pointer hover:bg-[#F3F4F1]/50 transition-colors select-none"
           >
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-semibold text-gray-500">
-                <span className="font-bold text-gray-900">1.3.1</span>
-                <span>•</span>
-                <span className="text-indigo-700 font-bold">Qualitative Metric (Q₁M)</span>
-                <span>•</span>
-                <span>Weightage: 15</span>
-                {isSubmitted131 ? (
-                  <span className="bg-emerald-100 text-emerald-800 text-[10px] px-2 py-0.5 rounded font-bold">
-                    Submitted
-                  </span>
-                ) : isSaved131 || desc131 ? (
-                  <span className="bg-amber-100 text-amber-800 text-[10px] px-2 py-0.5 rounded font-medium">
-                    Draft Saved
-                  </span>
-                ) : (
-                  <span className="text-gray-400 text-[11px]">Not Submitted</span>
-                )}
-                {updatedAt131 && (
-                  <span className="text-gray-400 text-[11px]">
-                    (Updated: {new Date(updatedAt131).toLocaleDateString()})
-                  </span>
-                )}
-              </div>
-              <p className="text-sm font-semibold text-gray-900 leading-relaxed">
-                1.3.1 : Institution integrates cross-cutting issues relevant to
-                Professional Ethics, Gender, Human Values, Environment &
-                Sustainability and other value framework enshrined in Sustainable
-                Development goals and National Education Policy – 2020 into the
-                Curriculum
-              </p>
-            </div>
-            <button className="text-xs font-semibold text-gray-500 hover:text-gray-900 px-2 py-1">
-              {expandedSection === "1.3.1" ? "Hide" : "Open"}
-            </button>
-          </div>
-
-          {expandedSection === "1.3.1" && (
-            <div className="border-t border-gray-200 p-5 bg-gray-50 space-y-5">
-              {/* Description box */}
-              <div className="bg-white p-4 rounded-lg border border-gray-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-gray-800">
-                    Write description in a maximum of 500 words *
-                  </label>
-                  <span
-                    className={`text-xs font-medium ${
-                      words131 > maxWords131
-                        ? "text-red-600 font-bold"
-                        : "text-gray-500"
-                    }`}
-                  >
-                    Words: {words131} / {maxWords131}
-                  </span>
-                </div>
-                <textarea
-                  rows={6}
-                  value={desc131}
-                  disabled={isSubmitted131 && !isEditing131}
-                  onChange={(e) => {
-                    setDesc131(e.target.value);
-                    setIsSaved131(false);
-                  }}
-                  placeholder="Explain how the curriculum integrates Professional Ethics, Gender equity, Human Values, Environment & Sustainability, SDGs, and NEP 2020 initiatives into course contents..."
-                  className={`w-full p-3 text-xs border border-gray-300 rounded-md focus:outline-none focus:border-indigo-600 ${
-                    isSubmitted131 && !isEditing131
-                      ? "bg-gray-50 text-gray-700 cursor-not-allowed"
-                      : "bg-white"
-                  }`}
-                />
-              </div>
-
-              {/* Uploads for 1.3.1 */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bg-white p-4 rounded-lg border border-gray-200 space-y-2">
-                  <label className="text-xs font-bold text-gray-800 block">
-                    Upload Additional Information (PDF/DOC)
-                  </label>
-                  <input
-                    type="file"
-                    ref={suppInputRef131}
-                    onChange={(e) =>
-                      handleFileUpload(e, setSupportingDoc131, "Additional Info")
-                    }
-                    className="hidden"
-                  />
-                  <div className="flex items-center justify-between pt-1">
-                    {supportingDoc131 ? (
-                      <span className="text-xs font-medium text-emerald-700 truncate max-w-[200px]">
-                        📄 {supportingDoc131.name}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-gray-400 italic">No file chosen</span>
-                    )}
-                    {(!isSubmitted131 || isEditing131) && !isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => suppInputRef131.current?.click()}
-                        className="px-3 py-1 bg-white border border-gray-300 rounded text-xs font-medium"
-                      >
-                        Browse
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="bg-white p-4 rounded-lg border border-gray-200 space-y-2">
-                  <label className="text-xs font-bold text-gray-800 block">
-                    Provide Link for Additional Information
-                  </label>
-                  <input
-                    type="url"
-                    value={webLink131}
-                    disabled={isSubmitted131 && !isEditing131}
-                    onChange={(e) => {
-                      setWebLink131(e.target.value);
-                      setIsSaved131(false);
-                    }}
-                    placeholder="https://manuu.edu.in/curriculum/cross-cutting-issues"
-                    className="w-full p-2 text-xs border border-gray-300 rounded-md"
-                  />
-                </div>
-              </div>
-
-              {/* Actions 1.3.1 */}
-              {!isAdmin && (
-                <div className="flex items-center justify-end gap-3 pt-2">
-                  {isSubmitted131 && !isEditing131 ? (
-                    <button
-                      type="button"
-                      onClick={() => setIsEditing131(true)}
-                      className="px-4 py-2 border border-gray-300 bg-white hover:bg-gray-50 text-gray-900 rounded-lg text-xs font-semibold shadow-sm"
-                    >
-                      ✎ Edit 1.3.1 Submission
-                    </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleSave131(false)}
-                        className="px-4 py-2 border border-gray-300 bg-white text-gray-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm"
-                      >
-                        <Save className="w-3.5 h-3.5" /> Save 1.3.1 Draft
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSave131(true)}
-                        className="px-4 py-2 bg-indigo-950 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm"
-                      >
-                        <Send className="w-3.5 h-3.5" /> Submit 1.3.1 Response
-                      </button>
-                    </>
-                  )}
-                </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center rounded-full bg-[#012D1D] text-white px-3.5 py-1 font-mono text-xs font-medium tabular-nums">
+                1.3.1
+              </span>
+              <span className="text-sm font-medium text-[#1A1C1A]">
+                Qualitative Metric (QlM)
+              </span>
+              <span className="text-[#C1C8C2]" aria-hidden="true">
+                •
+              </span>
+              <span className="inline-flex items-center justify-center rounded-full bg-[#E8E8E5] text-[#1A1C1A] px-3.5 py-1 font-mono text-xs font-medium tabular-nums">
+                Weightage: 15
+              </span>
+              {renderStatusBadge(isSubmitted131, isSaved131, desc131)}
+              {updatedAt131 && (
+                <span className="text-xs text-[#414844]">
+                  (Updated: {new Date(updatedAt131).toLocaleDateString()})
+                </span>
               )}
             </div>
-          )}
-        </div>
 
-        {/* ========================================================================= */}
-        {/* SECTION 1.3.2 (QnM) - Certificate / Value-added / Diploma / MOOCs (W: 30) */}
-        {/* ========================================================================= */}
-        <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
-          <div
+            <button
+              type="button"
+              aria-expanded={expandedSection === "1.3.1"}
+              className="inline-flex items-center justify-center gap-1.5 rounded-full text-[#414844] px-3.5 py-1.5 text-sm font-medium transition-colors hover:bg-[#F3F4F1] hover:text-[#1A1C1A]"
+            >
+              <span>{expandedSection === "1.3.1" ? "Hide" : "Open"}</span>
+              {expandedSection === "1.3.1" ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </button>
+          </header>
+
+          {expandedSection === "1.3.1" && (
+            <>
+              <div className="p-6 sm:p-8 flex flex-col gap-6">
+                {isAdmin && selectedDeptId === "all" ? (
+                  <div className="p-8 text-center bg-[#F3F4F1] border border-[#C1C8C2] rounded-[12px] text-xs text-[#414844]">
+                    Select a department from the overview table above to inspect its 1.3.1 cross-cutting issues narrative and documents.
+                  </div>
+                ) : (
+                  <>
+                    {/* Question Callout */}
+                    <div className="rounded-[12px] bg-[#F3F4F1] p-4 flex items-start gap-3">
+                      <FileText className="w-5 h-5 text-[#012D1D] shrink-0 mt-0.5" />
+                      <p className="text-[15px] font-medium text-[#1A1C1A] leading-relaxed">
+                        1.3.1 : Institution integrates cross-cutting issues relevant to Professional Ethics, Gender, Human Values, Environment &amp; Sustainability and other value framework enshrined in Sustainable Development goals and National Education Policy – 2020 into the Curriculum
+                      </p>
+                    </div>
+
+                    {/* Description */}
+                    <div className="flex flex-col gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label
+                          htmlFor="desc-131"
+                          className="text-[15px] font-semibold text-[#1A1C1A]"
+                        >
+                          Write description in a maximum of 500 words *
+                        </label>
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`font-mono text-xs tabular-nums ${
+                              words131 > maxWords131
+                                ? "text-[#BA1A1A] font-semibold"
+                                : "text-[#414844]"
+                            }`}
+                          >
+                            Words:{" "}
+                            <strong className="text-[#1A1C1A] font-semibold">
+                              {words131}
+                            </strong>{" "}
+                            / {maxWords131}
+                          </span>
+                          <div
+                            className="w-24 h-1.5 rounded-full bg-[#E8E8E5] overflow-hidden"
+                            aria-hidden="true"
+                          >
+                            <div
+                              style={{ width: `${wordPct131}%` }}
+                              className={`h-full rounded-full transition-all ${
+                                words131 > maxWords131
+                                  ? "bg-[#BA1A1A]"
+                                  : "bg-[#012D1D]"
+                              }`}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {isAdmin ? (
+                        <div className="min-h-[140px] p-4 text-sm bg-[#F3F4F1] border border-[#C1C8C2] rounded-[12px] whitespace-pre-wrap text-[#1A1C1A] leading-relaxed">
+                          {desc131.trim() ? (
+                            desc131
+                          ) : (
+                            <span className="text-[#717973] italic">
+                              No narrative description submitted by this department yet.
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <textarea
+                          id="desc-131"
+                          rows={5}
+                          value={desc131}
+                          disabled={isSubmitted131 && !isEditing131}
+                          onChange={(e) => {
+                            setDesc131(e.target.value);
+                            setIsSaved131(false);
+                          }}
+                          placeholder="Explain how the curriculum integrates Professional Ethics, Gender equity, Human Values, Environment & Sustainability, SDGs, and NEP 2020 initiatives into course contents..."
+                          className={`w-full rounded-[12px] border border-[#C1C8C2] px-4 py-3 text-sm text-[#1A1C1A] placeholder:text-[#414844] focus:outline-none transition-colors resize-y ${
+                            isSubmitted131 && !isEditing131
+                              ? "bg-[#F3F4F1] text-[#414844] cursor-not-allowed"
+                              : "bg-[#F3F4F1] focus:bg-white focus:border-[#012D1D] focus:ring-1 focus:ring-[#012D1D]"
+                          }`}
+                        />
+                      )}
+                    </div>
+
+                    <hr className="border-[#C1C8C2]" />
+
+                    {/* Upload Additional Information & Provide Link (2-Column Balanced Row) */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+                      <div className="flex flex-col gap-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[15px] font-semibold text-[#1A1C1A]">
+                            Upload Additional Information
+                          </span>
+                          <span className="text-xs text-[#414844]">
+                            PDF / DOC
+                          </span>
+                        </div>
+
+                        {!isAdmin && (!isSubmitted131 || isEditing131) && (
+                          <input
+                            type="file"
+                            ref={suppInputRef131}
+                            onChange={(e) => {
+                              handleFileUpload(
+                                e,
+                                setSupportingDoc131,
+                                "Additional Information"
+                              );
+                              setIsSaved131(false);
+                            }}
+                            accept=".pdf,.doc,.docx"
+                            className="hidden"
+                          />
+                        )}
+
+                        {supportingDoc131?.name ? (
+                          <div className="rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] px-4 py-3 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <FileCheck2 className="w-5 h-5 text-[#012D1D] shrink-0" />
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-[#1A1C1A] truncate">
+                                  {supportingDoc131.name}
+                                </p>
+                                {supportingDoc131.size && (
+                                  <p className="text-[11px] text-[#414844]">
+                                    {supportingDoc131.size}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {supportingDoc131.url && (
+                                <a
+                                  href={supportingDoc131.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-full bg-white border border-[#C1C8C2] px-3 py-1 text-xs font-semibold text-[#012D1D] hover:bg-[#DDE4DE]"
+                                >
+                                  <span>Open</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                              {!isAdmin && (!isSubmitted131 || isEditing131) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSupportingDoc131(null);
+                                    setIsSaved131(false);
+                                  }}
+                                  aria-label="Remove additional information"
+                                  className="inline-flex items-center justify-center w-7 h-7 rounded-full text-[#414844] hover:bg-[#E8E8E5] hover:text-[#BA1A1A] transition-colors"
+                                >
+                                  <X className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : isAdmin || (isSubmitted131 && !isEditing131) ? (
+                          <div className="rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] p-5 text-xs text-[#414844] italic">
+                            No document uploaded.
+                          </div>
+                        ) : (
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => suppInputRef131.current?.click()}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                suppInputRef131.current?.click();
+                              }
+                            }}
+                            className="rounded-[12px] bg-[#F3F4F1] border border-dashed border-[#717973] p-5 flex items-center gap-4 cursor-pointer transition-colors hover:bg-[#DDE4DE]"
+                          >
+                            <div className="w-10 h-10 rounded-full bg-white border border-[#C1C8C2] flex items-center justify-center text-[#012D1D] shrink-0">
+                              <Upload className="w-5 h-5" />
+                            </div>
+                            <div className="flex flex-col gap-0.5">
+                              <span className="text-sm font-medium text-[#1A1C1A]">
+                                Upload Additional Information
+                              </span>
+                              <span className="text-xs text-[#414844]">
+                                Cross-cutting courses &amp; NEP mapping
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col gap-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="url-131"
+                            className="text-[15px] font-semibold text-[#1A1C1A]"
+                          >
+                            Provide Link for Additional Information
+                          </label>
+                          <span className="text-xs text-[#414844]">
+                            Public URL
+                          </span>
+                        </div>
+
+                        <div className="rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] p-5 flex flex-col gap-1.5">
+                          <input
+                            id="url-131"
+                            type="url"
+                            value={webLink131}
+                            disabled={isAdmin || (isSubmitted131 && !isEditing131)}
+                            onChange={(e) => {
+                              setWebLink131(e.target.value);
+                              setIsSaved131(false);
+                            }}
+                            placeholder="https://manuu.edu.in/curriculum/cross-cutting-issues"
+                            className="w-full rounded-[12px] bg-white border border-[#C1C8C2] px-3.5 py-2 text-xs text-[#1A1C1A] placeholder:text-[#414844] focus:border-[#012D1D] focus:ring-1 focus:ring-[#012D1D] focus:outline-none disabled:opacity-70"
+                          />
+                          <span className="text-xs text-[#414844]">
+                            Direct institutional page link verifying cross-cutting integration.
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {!isAdmin && (
+                <footer className="px-6 sm:px-8 py-4 bg-[#F3F4F1] border-t border-[#C1C8C2] flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-2 text-xs text-[#414844]">
+                    <Info className="w-4 h-4 text-[#414844] shrink-0" />
+                    <span>
+                      {isSubmitted131 && !isEditing131
+                        ? "Submitted and locked for IQAC verification."
+                        : desc131.trim()
+                        ? "Ready to submit or save as draft."
+                        : "Enter your response to enable submission."}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {isSubmitted131 && !isEditing131 ? (
+                      <button
+                        type="button"
+                        onClick={() => setIsEditing131(true)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full bg-white text-[#1A1C1A] border border-[#C1C8C2] px-5 py-2 text-sm font-medium transition-colors hover:bg-[#EEEEEB]"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit Submission</span>
+                      </button>
+                    ) : (
+                      <>
+                        {isSubmitted131 && isEditing131 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsEditing131(false);
+                              loadCriterionData();
+                            }}
+                            className="inline-flex items-center justify-center rounded-full bg-white text-[#414844] border border-[#C1C8C2] px-5 py-2 text-sm font-medium transition-colors hover:bg-[#EEEEEB]"
+                          >
+                            Cancel Edit
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleSave131(false)}
+                          disabled={words131 > maxWords131}
+                          className="inline-flex items-center justify-center rounded-full bg-white text-[#1A1C1A] border border-[#C1C8C2] px-5 py-2 text-sm font-medium transition-colors hover:bg-[#EEEEEB] disabled:opacity-50"
+                        >
+                          Save 1.3.1 Draft
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSave131(true)}
+                          disabled={words131 > maxWords131 || !desc131.trim()}
+                          className="inline-flex items-center justify-center rounded-full bg-[#012D1D] hover:bg-[#1B4332] text-white px-5 py-2 text-sm font-medium transition-colors active:scale-[0.99] disabled:bg-[#E2E3E0] disabled:text-[#414844] disabled:cursor-not-allowed"
+                        >
+                          {isSubmitted131 && isEditing131
+                            ? "Update & Re-Submit 1.3.1"
+                            : "Submit 1.3.1"}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </footer>
+              )}
+            </>
+          )}
+        </article>
+
+        {/* ================================================================= */}
+        {/* METRIC 1.3.2 WORKSPACE CARD                                       */}
+        {/* ================================================================= */}
+        <article className="rounded-[20px] bg-white border border-[#C1C8C2] shadow-sm overflow-hidden flex flex-col">
+          <header
             onClick={() =>
               setExpandedSection(expandedSection === "1.3.2" ? null : "1.3.2")
             }
-            className="p-5 cursor-pointer hover:bg-gray-50 transition-colors flex items-start justify-between gap-4 select-none"
+            className="px-6 sm:px-8 py-4 border-b border-[#C1C8C2] flex flex-wrap items-center justify-between gap-4 cursor-pointer hover:bg-[#F3F4F1]/50 transition-colors select-none"
           >
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-semibold text-gray-500">
-                <span className="font-bold text-gray-900">1.3.2</span>
-                <span>•</span>
-                <span className="text-amber-700 font-bold">Quantitative Metric (QₙM)</span>
-                <span>•</span>
-                <span className="font-bold text-gray-900">Weightage: 30</span>
-                {isSubmitted132 ? (
-                  <span className="bg-emerald-100 text-emerald-800 text-[10px] px-2 py-0.5 rounded font-bold">
-                    Submitted
-                  </span>
-                ) : isSaved132 || count132 ? (
-                  <span className="bg-amber-100 text-amber-800 text-[10px] px-2 py-0.5 rounded font-medium">
-                    Draft Saved
-                  </span>
-                ) : (
-                  <span className="text-gray-400 text-[11px]">Not Submitted</span>
-                )}
-                {updatedAt132 && (
-                  <span className="text-gray-400 text-[11px]">
-                    (Updated: {new Date(updatedAt132).toLocaleDateString()})
-                  </span>
-                )}
-              </div>
-              <p className="text-sm font-semibold text-gray-900 leading-relaxed">
-                1.3.2 : Number of certificate / value-added courses / Diploma Programmes
-                offered by the institutions and online courses of MOOCs, SWAYAM /
-                e_Pathshala/ NPTEL and other recognized platforms where the students of
-                the institution have enrolled and successfully completed during the last
-                five years
-              </p>
-            </div>
-            <button className="text-xs font-semibold text-gray-500 hover:text-gray-900 px-2 py-1">
-              {expandedSection === "1.3.2" ? "Hide" : "Open"}
-            </button>
-          </div>
-
-          {expandedSection === "1.3.2" && (
-            <div className="border-t border-gray-200 p-5 bg-gray-50 space-y-5">
-              {/* Top Banner with Auto-Calculate */}
-              <div className="bg-white p-5 rounded-xl border border-gray-200 space-y-4 shadow-sm">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-100">
-                  <div>
-                    <span className="text-[11px] font-bold text-amber-700 uppercase tracking-wider">
-                      Metric 1.3.2.1 Count (Without Repeat Count)
-                    </span>
-                    <h3 className="text-xs font-bold text-gray-900 mt-0.5">
-                      Total Certificate, Value-Added, Diploma & MOOCs Courses
-                    </h3>
-                  </div>
-
-                  {(!isSubmitted132 || isEditing132 || isAdmin) && (
-                    <button
-                      type="button"
-                      onClick={handleAutoCalculate132}
-                      disabled={isAutoCalculating132}
-                      className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-50"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-yellow-200" />
-                      {isAutoCalculating132
-                        ? "Fetching..."
-                        : "⚡ Auto-Calculate from Programmes & Courses DB"}
-                    </button>
-                  )}
-                </div>
-
-                <div className="max-w-xs space-y-1.5">
-                  <label className="text-xs font-bold text-gray-800 block">
-                    1.3.2.1 : Number of eligible courses / programmes:
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={count132}
-                    disabled={isSubmitted132 && !isEditing132}
-                    onChange={(e) => {
-                      setCount132(e.target.value);
-                      setIsSaved132(false);
-                    }}
-                    placeholder="e.g. 14"
-                    className={`w-full p-2.5 text-base font-extrabold border border-gray-300 rounded-md focus:outline-none focus:border-amber-600 ${
-                      isSubmitted132 && !isEditing132
-                        ? "bg-gray-100 text-gray-700 cursor-not-allowed"
-                        : "bg-white text-gray-900"
-                    }`}
-                  />
-                  <p className="text-[10px] text-gray-500 italic">
-                    Note: No repeat count of courses will be considered.
-                  </p>
-                </div>
-
-                {/* Qualifying Items Table */}
-                {qualifyingItems132.length > 0 && (
-                  <div className="pt-3 border-t border-gray-100 space-y-2">
-                    <span className="text-xs font-bold text-gray-800">
-                      Eligible Items Identified ({qualifyingItems132.length})
-                    </span>
-                    <div className="overflow-x-auto border border-gray-200 rounded-md">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200">
-                          <tr>
-                            <th className="py-2 px-3">Code</th>
-                            <th className="py-2 px-3">Course / Programme Title</th>
-                            <th className="py-2 px-3">Category</th>
-                            <th className="py-2 px-3">Source Module</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {qualifyingItems132.map((item) => (
-                            <tr key={item.id} className="hover:bg-gray-50">
-                              <td className="py-2 px-3 font-bold text-gray-900">
-                                {item.code}
-                              </td>
-                              <td className="py-2 px-3 text-gray-800 font-medium">
-                                {item.name}
-                              </td>
-                              <td className="py-2 px-3">
-                                <span
-                                  className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold ${item.badgeColor}`}
-                                >
-                                  {item.type}
-                                </span>
-                              </td>
-                              <td className="py-2 px-3 text-gray-500">
-                                {item.source}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* 5 Required Documents for 1.3.2 */}
-              <div className="bg-white p-5 rounded-xl border border-gray-200 space-y-4 shadow-sm">
-                <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider pb-2 border-b border-gray-100">
-                  Upload Required Evidences (NAAC Mandated 5 Items)
-                </h3>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Doc 1: Institutional Data Template */}
-                  <div className="p-3 border border-gray-200 rounded-lg space-y-1.5 bg-gray-50/30">
-                    <span className="text-xs font-bold text-gray-900 block">
-                      1. Institutional Data (Data Template) *
-                    </span>
-                    <input
-                      type="file"
-                      ref={docTemplateRef132}
-                      onChange={(e) =>
-                        handleFileUpload(e, setDocTemplate132, "Data Template")
-                      }
-                      accept=".xlsx,.xls,.csv,.pdf"
-                      className="hidden"
-                    />
-                    <div className="flex items-center justify-between">
-                      {docTemplate132 ? (
-                        <span className="text-xs font-medium text-emerald-700 truncate max-w-[180px]">
-                          📄 {docTemplate132.name}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-gray-400 italic">No file chosen</span>
-                      )}
-                      {(!isSubmitted132 || isEditing132) && !isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => docTemplateRef132.current?.click()}
-                          className="px-2.5 py-1 bg-white border border-gray-300 text-xs rounded font-medium shadow-sm hover:bg-gray-50"
-                        >
-                          Browse
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Doc 2: Brochure/Notice with modules & outcomes */}
-                  <div className="p-3 border border-gray-200 rounded-lg space-y-1.5 bg-gray-50/30">
-                    <span className="text-xs font-bold text-gray-900 block">
-                      2. Programme Brochure / Notice with Modules & Outcomes *
-                    </span>
-                    <input
-                      type="file"
-                      ref={docBrochureRef132}
-                      onChange={(e) =>
-                        handleFileUpload(e, setDocBrochure132, "Brochure/Notice")
-                      }
-                      accept=".pdf"
-                      className="hidden"
-                    />
-                    <div className="flex items-center justify-between">
-                      {docBrochure132 ? (
-                        <span className="text-xs font-medium text-emerald-700 truncate max-w-[180px]">
-                          📄 {docBrochure132.name}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-gray-400 italic">No file chosen</span>
-                      )}
-                      {(!isSubmitted132 || isEditing132) && !isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => docBrochureRef132.current?.click()}
-                          className="px-2.5 py-1 bg-white border border-gray-300 text-xs rounded font-medium shadow-sm hover:bg-gray-50"
-                        >
-                          Browse
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Doc 3: Student list & attendance sheet */}
-                  <div className="p-3 border border-gray-200 rounded-lg space-y-1.5 bg-gray-50/30">
-                    <span className="text-xs font-bold text-gray-900 block">
-                      3. List of Students and Attendance Sheet *
-                    </span>
-                    <input
-                      type="file"
-                      ref={docAttendanceRef132}
-                      onChange={(e) =>
-                        handleFileUpload(e, setDocAttendance132, "Attendance Sheet")
-                      }
-                      accept=".pdf,.zip,.xlsx"
-                      className="hidden"
-                    />
-                    <div className="flex items-center justify-between">
-                      {docAttendance132 ? (
-                        <span className="text-xs font-medium text-emerald-700 truncate max-w-[180px]">
-                          📄 {docAttendance132.name}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-gray-400 italic">No file chosen</span>
-                      )}
-                      {(!isSubmitted132 || isEditing132) && !isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => docAttendanceRef132.current?.click()}
-                          className="px-2.5 py-1 bg-white border border-gray-300 text-xs rounded font-medium shadow-sm hover:bg-gray-50"
-                        >
-                          Browse
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Doc 4: Course completion certificates */}
-                  <div className="p-3 border border-gray-200 rounded-lg space-y-1.5 bg-gray-50/30">
-                    <span className="text-xs font-bold text-gray-900 block">
-                      4. Evidence of Course Completion (Certificates) *
-                    </span>
-                    <input
-                      type="file"
-                      ref={docCertificatesRef132}
-                      onChange={(e) =>
-                        handleFileUpload(e, setDocCertificates132, "Certificates")
-                      }
-                      accept=".pdf,.zip"
-                      className="hidden"
-                    />
-                    <div className="flex items-center justify-between">
-                      {docCertificates132 ? (
-                        <span className="text-xs font-medium text-emerald-700 truncate max-w-[180px]">
-                          📄 {docCertificates132.name}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-gray-400 italic">No file chosen</span>
-                      )}
-                      {(!isSubmitted132 || isEditing132) && !isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => docCertificatesRef132.current?.click()}
-                          className="px-2.5 py-1 bg-white border border-gray-300 text-xs rounded font-medium shadow-sm hover:bg-gray-50"
-                        >
-                          Browse
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Doc 5: Website Link */}
-                <div className="space-y-1 pt-2">
-                  <label className="text-xs font-bold text-gray-800 block">
-                    5. Institutional Website Link / Public Disclosure URL
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="url"
-                      value={webLink132}
-                      disabled={isSubmitted132 && !isEditing132}
-                      onChange={(e) => {
-                        setWebLink132(e.target.value);
-                        setIsSaved132(false);
-                      }}
-                      placeholder="https://manuu.edu.in/naac/metric-1-3-2"
-                      className="flex-1 p-2 text-xs border border-gray-300 rounded-md"
-                    />
-                    {webLink132 && (
-                      <a
-                        href={
-                          webLink132.startsWith("http")
-                            ? webLink132
-                            : `https://${webLink132}`
-                        }
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-2.5 py-1.5 bg-white border border-gray-300 rounded-md text-xs font-medium flex items-center gap-1 shadow-sm"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5 text-gray-500" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Actions 1.3.2 */}
-              {!isAdmin && (
-                <div className="flex items-center justify-end gap-3 pt-2">
-                  {isSubmitted132 && !isEditing132 ? (
-                    <button
-                      type="button"
-                      onClick={() => setIsEditing132(true)}
-                      className="px-4 py-2 border border-gray-300 bg-white hover:bg-gray-50 text-gray-900 rounded-lg text-xs font-semibold shadow-sm"
-                    >
-                      ✎ Edit 1.3.2 Submission
-                    </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleSave132(false)}
-                        className="px-4 py-2 border border-gray-300 bg-white text-gray-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm"
-                      >
-                        <Save className="w-3.5 h-3.5" /> Save 1.3.2 Draft
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSave132(true)}
-                        className="px-4 py-2 bg-indigo-950 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm"
-                      >
-                        <Send className="w-3.5 h-3.5" /> Submit 1.3.2 Response
-                      </button>
-                    </>
-                  )}
-                </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center rounded-full bg-[#012D1D] text-white px-3.5 py-1 font-mono text-xs font-medium tabular-nums">
+                1.3.2
+              </span>
+              <span className="text-sm font-medium text-[#1A1C1A]">
+                Quantitative Metric (QnM)
+              </span>
+              <span className="text-[#C1C8C2]" aria-hidden="true">
+                •
+              </span>
+              <span className="inline-flex items-center justify-center rounded-full bg-[#E8E8E5] text-[#1A1C1A] px-3.5 py-1 font-mono text-xs font-medium tabular-nums">
+                Weightage: 30
+              </span>
+              {renderStatusBadge(isSubmitted132, isSaved132, count132)}
+              {updatedAt132 && (
+                <span className="text-xs text-[#414844]">
+                  (Updated: {new Date(updatedAt132).toLocaleDateString()})
+                </span>
               )}
             </div>
-          )}
-        </div>
 
-        {/* ========================================================================= */}
-        {/* SECTION 1.3.3 (QnM) - Field Projects & Internships (Weightage: 5)         */}
-        {/* ========================================================================= */}
-        <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
-          <div
+            <button
+              type="button"
+              aria-expanded={expandedSection === "1.3.2"}
+              className="inline-flex items-center justify-center gap-1.5 rounded-full text-[#414844] px-3.5 py-1.5 text-sm font-medium transition-colors hover:bg-[#F3F4F1] hover:text-[#1A1C1A]"
+            >
+              <span>{expandedSection === "1.3.2" ? "Hide" : "Open"}</span>
+              {expandedSection === "1.3.2" ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </button>
+          </header>
+
+          {expandedSection === "1.3.2" && (
+            <>
+              <div className="p-6 sm:p-8 flex flex-col gap-6">
+                {isAdmin && selectedDeptId === "all" ? (
+                  <div className="p-8 text-center bg-[#F3F4F1] border border-[#C1C8C2] rounded-[12px] text-xs text-[#414844]">
+                    Select a department from the overview table above to inspect its 1.3.2 certificate/value-added/MOOCs courses and evidences.
+                  </div>
+                ) : (
+                  <>
+                    {/* Question Callout */}
+                    <div className="rounded-[12px] bg-[#F3F4F1] p-4 flex items-start gap-3">
+                      <BarChart3 className="w-5 h-5 text-[#012D1D] shrink-0 mt-0.5" />
+                      <p className="text-[15px] font-medium text-[#1A1C1A] leading-relaxed">
+                        1.3.2 : Number of certificate / value-added courses / Diploma Programmes offered by the institutions and online courses of MOOCs, SWAYAM / e_Pathshala/ NPTEL and other recognized platforms where the students of the institution have enrolled and successfully completed during the last five years
+                      </p>
+                    </div>
+
+                    {/* Metric 1.3.2.1 Count Section */}
+                    <section
+                      aria-label="Metric 1.3.2.1 Count"
+                      className="rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] p-5 flex flex-col gap-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-[11px] font-semibold text-[#9B4500] uppercase tracking-wider">
+                            Metric 1.3.2.1 Count (Without Repeat Count)
+                          </span>
+                          <h2 className="text-[15px] font-semibold text-[#1A1C1A]">
+                            Total Certificate, Value-Added, Diploma &amp; MOOCs Courses
+                          </h2>
+                        </div>
+
+                        {!isAdmin && (!isSubmitted132 || isEditing132) && (
+                          <button
+                            type="button"
+                            onClick={handleAutoCalculate132}
+                            disabled={isAutoCalculating132}
+                            className="inline-flex items-center justify-center gap-2 rounded-full bg-[#012D1D] hover:bg-[#1B4332] text-white px-5 py-2 text-sm font-medium transition-colors active:scale-[0.99] disabled:opacity-50 shrink-0"
+                          >
+                            <Zap className="w-4 h-4" />
+                            <span>
+                              {isAutoCalculating132
+                                ? "Calculating..."
+                                : "Auto-Calculate from Programmes & Courses DB"}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col gap-1.5 max-w-sm">
+                        <label
+                          htmlFor="input-1321"
+                          className="text-sm font-medium text-[#1A1C1A]"
+                        >
+                          Number of eligible courses / programmes:
+                        </label>
+                        {isAdmin ? (
+                          <div className="w-full rounded-[12px] bg-white border border-[#C1C8C2] px-4 py-2 font-mono text-sm font-semibold text-[#1A1C1A] tabular-nums">
+                            {count132 || "0"}
+                          </div>
+                        ) : (
+                          <input
+                            id="input-1321"
+                            type="number"
+                            min="0"
+                            value={count132}
+                            disabled={isSubmitted132 && !isEditing132}
+                            onChange={(e) => {
+                              setCount132(e.target.value);
+                              setIsSaved132(false);
+                            }}
+                            placeholder="e.g. 14"
+                            className="w-full rounded-[12px] bg-white border border-[#C1C8C2] px-4 py-2 font-mono text-sm text-[#1A1C1A] tabular-nums placeholder:text-[#414844] focus:border-[#012D1D] focus:ring-1 focus:ring-[#012D1D] focus:outline-none disabled:opacity-70"
+                          />
+                        )}
+                        <span className="text-xs text-[#414844]">
+                          Note: No repeat count of courses will be considered.
+                        </span>
+                      </div>
+
+                      {qualifyingItems132.length > 0 && (
+                        <div className="rounded-[12px] bg-white border border-[#C1C8C2] p-3.5 space-y-2">
+                          <p className="text-xs font-semibold text-[#012D1D]">
+                            Detected Qualifying Courses &amp; Programmes ({qualifyingItems132.length})
+                          </p>
+                          <div className="max-h-36 overflow-y-auto space-y-1">
+                            {qualifyingItems132.map((item) => (
+                              <div
+                                key={item.id}
+                                className="flex items-center justify-between text-xs py-1 border-b border-[#F3F4F1] last:border-0"
+                              >
+                                <span className="font-medium text-[#1A1C1A] truncate pr-2">
+                                  <span className="font-mono text-[#012D1D] mr-1.5">
+                                    {item.code}
+                                  </span>
+                                  {item.name}
+                                </span>
+                                <span className="rounded-full bg-[#DDE4DE] text-[#012D1D] px-2 py-0.5 text-[10px] font-medium shrink-0">
+                                  {item.type}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </section>
+
+                    <hr className="border-[#C1C8C2]" />
+
+                    {/* Required Evidences */}
+                    <section
+                      aria-label="Upload Required Evidences"
+                      className="flex flex-col gap-4"
+                    >
+                      <h2 className="text-[17px] font-semibold text-[#1A1C1A]">
+                        Required Evidences
+                      </h2>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+                        {docSlots132.map((slot) =>
+                          renderDocSlotCard(
+                            slot,
+                            isSubmitted132 && !isEditing132,
+                            setIsSaved132
+                          )
+                        )}
+                      </div>
+
+                      <div className="rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] p-4 flex flex-col gap-1.5">
+                        <label
+                          htmlFor="url-132"
+                          className="text-[15px] font-semibold text-[#1A1C1A]"
+                        >
+                          5. Institutional Website Link / Public Disclosure URL
+                        </label>
+                        <input
+                          id="url-132"
+                          type="url"
+                          value={webLink132}
+                          disabled={isAdmin || (isSubmitted132 && !isEditing132)}
+                          onChange={(e) => {
+                            setWebLink132(e.target.value);
+                            setIsSaved132(false);
+                          }}
+                          placeholder="https://manuu.edu.in/naac/metric-1-3-2"
+                          className="w-full rounded-[12px] bg-white border border-[#C1C8C2] px-3.5 py-2 text-xs text-[#1A1C1A] placeholder:text-[#414844] focus:border-[#012D1D] focus:ring-1 focus:ring-[#012D1D] focus:outline-none disabled:opacity-70"
+                        />
+                      </div>
+                    </section>
+                  </>
+                )}
+              </div>
+
+              {!isAdmin && (
+                <footer className="px-6 sm:px-8 py-4 bg-[#F3F4F1] border-t border-[#C1C8C2] flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-2 text-xs text-[#414844]">
+                    <Info className="w-4 h-4 text-[#414844] shrink-0" />
+                    <span>
+                      {isSubmitted132 && !isEditing132
+                        ? "Submitted and locked for IQAC verification."
+                        : count132 !== ""
+                        ? "Ready to submit or save as draft."
+                        : "Enter eligible course count to enable submission."}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {isSubmitted132 && !isEditing132 ? (
+                      <button
+                        type="button"
+                        onClick={() => setIsEditing132(true)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full bg-white text-[#1A1C1A] border border-[#C1C8C2] px-5 py-2 text-sm font-medium transition-colors hover:bg-[#EEEEEB]"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit Submission</span>
+                      </button>
+                    ) : (
+                      <>
+                        {isSubmitted132 && isEditing132 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsEditing132(false);
+                              loadCriterionData();
+                            }}
+                            className="inline-flex items-center justify-center rounded-full bg-white text-[#414844] border border-[#C1C8C2] px-5 py-2 text-sm font-medium transition-colors hover:bg-[#EEEEEB]"
+                          >
+                            Cancel Edit
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleSave132(false)}
+                          className="inline-flex items-center justify-center rounded-full bg-white text-[#1A1C1A] border border-[#C1C8C2] px-5 py-2 text-sm font-medium transition-colors hover:bg-[#EEEEEB]"
+                        >
+                          Save 1.3.2 Draft
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSave132(true)}
+                          disabled={count132 === ""}
+                          className="inline-flex items-center justify-center rounded-full bg-[#012D1D] hover:bg-[#1B4332] text-white px-5 py-2 text-sm font-medium transition-colors active:scale-[0.99] disabled:bg-[#E2E3E0] disabled:text-[#414844] disabled:cursor-not-allowed"
+                        >
+                          {isSubmitted132 && isEditing132
+                            ? "Update & Re-Submit 1.3.2"
+                            : "Submit 1.3.2"}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </footer>
+              )}
+            </>
+          )}
+        </article>
+
+        {/* ================================================================= */}
+        {/* METRIC 1.3.3 WORKSPACE CARD                                       */}
+        {/* ================================================================= */}
+        <article className="rounded-[20px] bg-white border border-[#C1C8C2] shadow-sm overflow-hidden flex flex-col">
+          <header
             onClick={() =>
               setExpandedSection(expandedSection === "1.3.3" ? null : "1.3.3")
             }
-            className="p-5 cursor-pointer hover:bg-gray-50 transition-colors flex items-start justify-between gap-4 select-none"
+            className="px-6 sm:px-8 py-4 border-b border-[#C1C8C2] flex flex-wrap items-center justify-between gap-4 cursor-pointer hover:bg-[#F3F4F1]/50 transition-colors select-none"
           >
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-semibold text-gray-500">
-                <span className="font-bold text-gray-900">1.3.3</span>
-                <span>•</span>
-                <span className="text-indigo-700 font-bold">Quantitative Metric (QₙM)</span>
-                <span>•</span>
-                <span>Weightage: 5</span>
-                {isSubmitted133 ? (
-                  <span className="bg-emerald-100 text-emerald-800 text-[10px] px-2 py-0.5 rounded font-bold">
-                    Submitted
-                  </span>
-                ) : isSaved133 || programsWithProjectsCount ? (
-                  <span className="bg-amber-100 text-amber-800 text-[10px] px-2 py-0.5 rounded font-medium">
-                    Draft Saved
-                  </span>
-                ) : (
-                  <span className="text-gray-400 text-[11px]">Not Submitted</span>
-                )}
-                {updatedAt133 && (
-                  <span className="text-gray-400 text-[11px]">
-                    (Updated: {new Date(updatedAt133).toLocaleDateString()})
-                  </span>
-                )}
-              </div>
-              <p className="text-sm font-semibold text-gray-900 leading-relaxed">
-                1.3.3 : Percentage of Programmes that have components of field
-                projects / research projects / internships during last five years
-              </p>
-            </div>
-            <button className="text-xs font-semibold text-gray-500 hover:text-gray-900 px-2 py-1">
-              {expandedSection === "1.3.3" ? "Hide" : "Open"}
-            </button>
-          </div>
-
-          {expandedSection === "1.3.3" && (
-            <div className="border-t border-gray-200 p-5 bg-gray-50 space-y-5">
-              {/* Formula & Live Score Banner */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="md:col-span-2 bg-gradient-to-r from-gray-900 via-gray-800 to-indigo-950 rounded-xl p-4 text-white space-y-2">
-                  <div className="flex items-center justify-between text-xs text-indigo-300">
-                    <span className="font-semibold uppercase tracking-wider">
-                      Formula & Calculation
-                    </span>
-                    <span className="bg-white/10 px-2 py-0.5 rounded text-gray-300 font-mono">
-                      Weightage: 5
-                    </span>
-                  </div>
-                  <div className="p-2.5 bg-white/5 rounded-lg border border-white/10 text-xs font-mono space-y-1">
-                    <div className="flex justify-between text-indigo-200">
-                      <span>1.3.3.1 : Eligible Programmes with Projects/Internships</span>
-                      <span className="font-bold text-white">
-                        {programsWithProjectsCount || "0"}
-                      </span>
-                    </div>
-                    <div className="border-t border-white/20 pt-1 flex justify-between text-gray-300">
-                      <span>1.3.3.2 : Total Programmes Offered (Without repeat)</span>
-                      <span className="font-bold text-white">
-                        {totalProgramsCount || "0"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-xl border border-gray-200 p-4 flex flex-col justify-between">
-                  <span className="text-xs font-bold text-gray-500 uppercase">
-                    Calculated Percentage
-                  </span>
-                  <div className="text-3xl font-extrabold text-indigo-950 font-mono">
-                    {calculatedPercentage133}%
-                  </div>
-                  <p className="text-[11px] text-gray-500">
-                    {programsWithProjectsCount || 0} / {totalProgramsCount || 0} programmes eligible
-                  </p>
-                </div>
-              </div>
-
-              {/* Numerical Counts & Auto-Calculate */}
-              <div className="bg-white p-4 rounded-lg border border-gray-200 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-100">
-                  <div>
-                    <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider">
-                      Numerical Counts
-                    </h3>
-                    <p className="text-[11px] text-gray-500">
-                      Auto-calculate directly from registered degree programmes.
-                    </p>
-                  </div>
-
-                  {(!isSubmitted133 || isEditing133 || isAdmin) && (
-                    <button
-                      type="button"
-                      onClick={handleAutoCalculateFromDB}
-                      disabled={isAutoCalculating}
-                      className="px-3 py-1.5 bg-indigo-900 hover:bg-indigo-950 text-white rounded-lg text-xs font-medium flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-50"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                      {isAutoCalculating
-                        ? "Calculating..."
-                        : "⚡ Auto-Calculate from Programmes DB"}
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-gray-800 block">
-                      1.3.3.1 : Number of programmes with projects/internships
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={programsWithProjectsCount}
-                      disabled={isSubmitted133 && !isEditing133}
-                      onChange={(e) => {
-                        setProgramsWithProjectsCount(e.target.value);
-                        setIsSaved133(false);
-                      }}
-                      placeholder="e.g. 6"
-                      className="w-full p-2.5 text-xs border border-gray-300 rounded-md font-bold"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-gray-800 block">
-                      1.3.3.2 : Total programmes offered (without repeat count)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={totalProgramsCount}
-                      disabled={isSubmitted133 && !isEditing133}
-                      onChange={(e) => {
-                        setTotalProgramsCount(e.target.value);
-                        setIsSaved133(false);
-                      }}
-                      placeholder="e.g. 8"
-                      className="w-full p-2.5 text-xs border border-gray-300 rounded-md font-bold"
-                    />
-                  </div>
-                </div>
-
-                {eligibleProgramsList.length > 0 && (
-                  <div className="pt-3 border-t border-gray-100 space-y-2">
-                    <span className="text-xs font-bold text-gray-800">
-                      Eligible Programmes ({eligibleProgramsList.length})
-                    </span>
-                    <div className="overflow-x-auto border border-gray-200 rounded-md">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200">
-                          <tr>
-                            <th className="py-2 px-3">Code</th>
-                            <th className="py-2 px-3">Programme Name</th>
-                            <th className="py-2 px-3">Components</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {eligibleProgramsList.map((p) => (
-                            <tr key={p.id} className="hover:bg-gray-50">
-                              <td className="py-2 px-3 font-bold text-gray-900">
-                                {p.code}
-                              </td>
-                              <td className="py-2 px-3 text-gray-800 font-medium">
-                                {p.name}
-                              </td>
-                              <td className="py-2 px-3">
-                                <div className="flex flex-wrap gap-1">
-                                  {p.hasFieldProject && (
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                      Field Project
-                                    </span>
-                                  )}
-                                  {p.hasResearchProject && (
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
-                                      Research
-                                    </span>
-                                  )}
-                                  {p.hasInternship && (
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                                      Internship
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* 1.3.3 Uploads */}
-              <div className="bg-white p-4 rounded-lg border border-gray-200 space-y-4">
-                <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider pb-2 border-b border-gray-100">
-                  Required Evidences (1.3.3)
-                </h3>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="p-3 border border-gray-200 rounded-lg space-y-1.5 bg-gray-50/30">
-                    <span className="text-xs font-bold text-gray-900 block">
-                      Institutional Data Template *
-                    </span>
-                    <input
-                      type="file"
-                      ref={docTemplateRef133}
-                      onChange={(e) =>
-                        handleFileUpload(e, setDocTemplate133, "Data Template")
-                      }
-                      className="hidden"
-                    />
-                    <div className="flex items-center justify-between">
-                      {docTemplate133 ? (
-                        <span className="text-xs font-medium text-emerald-700 truncate max-w-[180px]">
-                          📄 {docTemplate133.name}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-gray-400 italic">No file chosen</span>
-                      )}
-                      {(!isSubmitted133 || isEditing133) && !isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => docTemplateRef133.current?.click()}
-                          className="px-2.5 py-1 bg-white border border-gray-300 text-xs rounded font-medium shadow-sm hover:bg-gray-50"
-                        >
-                          Browse
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="p-3 border border-gray-200 rounded-lg space-y-1.5 bg-gray-50/30">
-                    <span className="text-xs font-bold text-gray-900 block">
-                      BOS Approved Syllabus Copy *
-                    </span>
-                    <input
-                      type="file"
-                      ref={docBosSyllabusRef133}
-                      onChange={(e) =>
-                        handleFileUpload(e, setDocBosSyllabus133, "BOS Syllabus")
-                      }
-                      className="hidden"
-                    />
-                    <div className="flex items-center justify-between">
-                      {docBosSyllabus133 ? (
-                        <span className="text-xs font-medium text-emerald-700 truncate max-w-[180px]">
-                          📄 {docBosSyllabus133.name}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-gray-400 italic">No file chosen</span>
-                      )}
-                      {(!isSubmitted133 || isEditing133) && !isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => docBosSyllabusRef133.current?.click()}
-                          className="px-2.5 py-1 bg-white border border-gray-300 text-xs rounded font-medium shadow-sm hover:bg-gray-50"
-                        >
-                          Browse
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="p-3 border border-gray-200 rounded-lg space-y-1.5 bg-gray-50/30">
-                    <span className="text-xs font-bold text-gray-900 block">
-                      Sample Internship Letters
-                    </span>
-                    <input
-                      type="file"
-                      ref={docInternshipLettersRef133}
-                      onChange={(e) =>
-                        handleFileUpload(e, setDocInternshipLetters133, "Internship Letters")
-                      }
-                      className="hidden"
-                    />
-                    <div className="flex items-center justify-between">
-                      {docInternshipLetters133 ? (
-                        <span className="text-xs font-medium text-emerald-700 truncate max-w-[180px]">
-                          📄 {docInternshipLetters133.name}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-gray-400 italic">No file chosen</span>
-                      )}
-                      {(!isSubmitted133 || isEditing133) && !isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => docInternshipLettersRef133.current?.click()}
-                          className="px-2.5 py-1 bg-white border border-gray-300 text-xs rounded font-medium shadow-sm hover:bg-gray-50"
-                        >
-                          Browse
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="p-3 border border-gray-200 rounded-lg space-y-1.5 bg-gray-50/30">
-                    <span className="text-xs font-bold text-gray-900 block">
-                      Sample Evaluated Reports
-                    </span>
-                    <input
-                      type="file"
-                      ref={docEvaluatedReportsRef133}
-                      onChange={(e) =>
-                        handleFileUpload(e, setDocEvaluatedReports133, "Evaluated Reports")
-                      }
-                      className="hidden"
-                    />
-                    <div className="flex items-center justify-between">
-                      {docEvaluatedReports133 ? (
-                        <span className="text-xs font-medium text-emerald-700 truncate max-w-[180px]">
-                          📄 {docEvaluatedReports133.name}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-gray-400 italic">No file chosen</span>
-                      )}
-                      {(!isSubmitted133 || isEditing133) && !isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => docEvaluatedReportsRef133.current?.click()}
-                          className="px-2.5 py-1 bg-white border border-gray-300 text-xs rounded font-medium shadow-sm hover:bg-gray-50"
-                        >
-                          Browse
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-1 pt-2">
-                  <label className="text-xs font-bold text-gray-800 block">
-                    Institutional Website Public Disclosure Link
-                  </label>
-                  <input
-                    type="url"
-                    value={webLink133}
-                    disabled={isSubmitted133 && !isEditing133}
-                    onChange={(e) => {
-                      setWebLink133(e.target.value);
-                      setIsSaved133(false);
-                    }}
-                    placeholder="https://manuu.edu.in/naac/metric-1-3-3"
-                    className="w-full p-2 text-xs border border-gray-300 rounded-md"
-                  />
-                </div>
-              </div>
-
-              {/* Actions 1.3.3 */}
-              {!isAdmin && (
-                <div className="flex items-center justify-end gap-3 pt-2">
-                  {isSubmitted133 && !isEditing133 ? (
-                    <button
-                      type="button"
-                      onClick={() => setIsEditing133(true)}
-                      className="px-4 py-2 border border-gray-300 bg-white hover:bg-gray-50 text-gray-900 rounded-lg text-xs font-semibold shadow-sm"
-                    >
-                      ✎ Edit 1.3.3 Submission
-                    </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleSave133(false)}
-                        className="px-4 py-2 border border-gray-300 bg-white text-gray-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm"
-                      >
-                        <Save className="w-3.5 h-3.5" /> Save 1.3.3 Draft
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSave133(true)}
-                        className="px-4 py-2 bg-indigo-950 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm"
-                      >
-                        <Send className="w-3.5 h-3.5" /> Submit 1.3.3 Response
-                      </button>
-                    </>
-                  )}
-                </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center rounded-full bg-[#012D1D] text-white px-3.5 py-1 font-mono text-xs font-medium tabular-nums">
+                1.3.3
+              </span>
+              <span className="text-sm font-medium text-[#1A1C1A]">
+                Quantitative Metric (QnM)
+              </span>
+              <span className="text-[#C1C8C2]" aria-hidden="true">
+                •
+              </span>
+              <span className="inline-flex items-center justify-center rounded-full bg-[#E8E8E5] text-[#1A1C1A] px-3.5 py-1 font-mono text-xs font-medium tabular-nums">
+                Weightage: 5
+              </span>
+              {renderStatusBadge(
+                isSubmitted133,
+                isSaved133,
+                programsWithProjectsCount
+              )}
+              {updatedAt133 && (
+                <span className="text-xs text-[#414844]">
+                  (Updated: {new Date(updatedAt133).toLocaleDateString()})
+                </span>
               )}
             </div>
+
+            <button
+              type="button"
+              aria-expanded={expandedSection === "1.3.3"}
+              className="inline-flex items-center justify-center gap-1.5 rounded-full text-[#414844] px-3.5 py-1.5 text-sm font-medium transition-colors hover:bg-[#F3F4F1] hover:text-[#1A1C1A]"
+            >
+              <span>{expandedSection === "1.3.3" ? "Hide" : "Open"}</span>
+              {expandedSection === "1.3.3" ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </button>
+          </header>
+
+          {expandedSection === "1.3.3" && (
+            <>
+              <div className="p-6 sm:p-8 flex flex-col gap-6">
+                {isAdmin && selectedDeptId === "all" ? (
+                  <div className="p-8 text-center bg-[#F3F4F1] border border-[#C1C8C2] rounded-[12px] text-xs text-[#414844]">
+                    Select a department from the overview table above to inspect its 1.3.3 field projects &amp; internships percentage and evidences.
+                  </div>
+                ) : (
+                  <>
+                    {/* Question Callout */}
+                    <div className="rounded-[12px] bg-[#F3F4F1] p-4 flex items-start gap-3">
+                      <Briefcase className="w-5 h-5 text-[#012D1D] shrink-0 mt-0.5" />
+                      <p className="text-[15px] font-medium text-[#1A1C1A] leading-relaxed">
+                        1.3.3 : Percentage of Programmes that have components of field projects / research projects / internships during last five years
+                      </p>
+                    </div>
+
+                    {/* Numerical Counts & Formula Section */}
+                    <section
+                      aria-label="Numerical Counts"
+                      className="flex flex-col gap-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div className="flex flex-col gap-0.5">
+                          <h2 className="text-[17px] font-semibold text-[#1A1C1A]">
+                            Numerical Counts
+                          </h2>
+                          <p className="text-xs text-[#414844]">
+                            Auto-calculate directly from registered degree programmes.
+                          </p>
+                        </div>
+
+                        {!isAdmin && (!isSubmitted133 || isEditing133) && (
+                          <button
+                            type="button"
+                            onClick={handleAutoCalculateFromDB}
+                            disabled={isAutoCalculating}
+                            className="inline-flex items-center justify-center gap-2 rounded-full bg-[#012D1D] hover:bg-[#1B4332] text-white px-5 py-2 text-sm font-medium transition-colors active:scale-[0.99] disabled:opacity-50 shrink-0"
+                          >
+                            <Zap className="w-4 h-4" />
+                            <span>
+                              {isAutoCalculating
+                                ? "Calculating..."
+                                : "Auto-Calculate from Programmes DB"}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+                        <div className="h-full rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] p-5 flex flex-col justify-between gap-2.5">
+                          <label
+                            htmlFor="input-1331"
+                            className="text-[15px] font-semibold text-[#1A1C1A]"
+                          >
+                            1.3.3.1 : Number of programmes with projects/internships
+                          </label>
+                          {isAdmin ? (
+                            <div className="w-full rounded-[12px] bg-white border border-[#C1C8C2] px-4 py-2 font-mono text-sm font-semibold text-[#1A1C1A] tabular-nums">
+                              {programsWithProjectsCount || "0"}
+                            </div>
+                          ) : (
+                            <input
+                              id="input-1331"
+                              type="number"
+                              min="0"
+                              value={programsWithProjectsCount}
+                              disabled={isSubmitted133 && !isEditing133}
+                              onChange={(e) => {
+                                setProgramsWithProjectsCount(e.target.value);
+                                setIsSaved133(false);
+                              }}
+                              placeholder="e.g. 6"
+                              className="w-full rounded-[12px] bg-white border border-[#C1C8C2] px-4 py-2 font-mono text-sm text-[#1A1C1A] tabular-nums placeholder:text-[#414844] focus:border-[#012D1D] focus:ring-1 focus:ring-[#012D1D] focus:outline-none disabled:opacity-70"
+                            />
+                          )}
+                        </div>
+
+                        <div className="h-full rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] p-5 flex flex-col justify-between gap-2.5">
+                          <label
+                            htmlFor="input-1332"
+                            className="text-[15px] font-semibold text-[#1A1C1A]"
+                          >
+                            1.3.3.2 : Total programmes offered (without repeat count)
+                          </label>
+                          {isAdmin ? (
+                            <div className="w-full rounded-[12px] bg-white border border-[#C1C8C2] px-4 py-2 font-mono text-sm font-semibold text-[#1A1C1A] tabular-nums">
+                              {totalProgramsCount || "0"}
+                            </div>
+                          ) : (
+                            <input
+                              id="input-1332"
+                              type="number"
+                              min="0"
+                              value={totalProgramsCount}
+                              disabled={isSubmitted133 && !isEditing133}
+                              onChange={(e) => {
+                                setTotalProgramsCount(e.target.value);
+                                setIsSaved133(false);
+                              }}
+                              placeholder="e.g. 8"
+                              className="w-full rounded-[12px] bg-white border border-[#C1C8C2] px-4 py-2 font-mono text-sm text-[#1A1C1A] tabular-nums placeholder:text-[#414844] focus:border-[#012D1D] focus:ring-1 focus:ring-[#012D1D] focus:outline-none disabled:opacity-70"
+                            />
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Formula & Live Result Strip */}
+                      <div className="rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-[11px] font-medium text-[#414844] uppercase tracking-wider">
+                            Formula &amp; Calculation
+                          </span>
+                          <span className="inline-flex items-center rounded-[8px] bg-white border border-[#C1C8C2] px-3 py-1.5 font-mono text-xs text-[#1A1C1A] tabular-nums">
+                            Percentage = (1.3.3.1 ÷ 1.3.3.2) × 100
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-4 pl-6 border-l border-[#C1C8C2]">
+                          <div className="flex flex-col items-end">
+                            <span className="text-[11px] font-medium text-[#414844] uppercase tracking-wider">
+                              Calculated Percentage
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="font-headline text-[28px] leading-[36px] font-bold text-[#012D1D] tabular-nums">
+                                {calculatedPercentage133}%
+                              </span>
+                              <span className="font-mono text-xs text-[#414844] tabular-nums">
+                                {programsWithProjectsCount || 0} /{" "}
+                                {totalProgramsCount || 0} programmes eligible
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {eligibleProgramsList.length > 0 && (
+                        <div className="rounded-[12px] bg-[#DDE4DE]/40 border border-[#C1C8C2] p-3.5 space-y-2">
+                          <p className="text-xs font-semibold text-[#012D1D]">
+                            Eligible Programmes ({eligibleProgramsList.length})
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {eligibleProgramsList.map((p) => (
+                              <span
+                                key={p.id}
+                                className="inline-flex items-center gap-1 rounded-full bg-white border border-[#C1C8C2] px-3 py-1 text-xs font-medium text-[#1A1C1A]"
+                              >
+                                <span className="font-mono text-[#012D1D]">
+                                  {p.code}
+                                </span>
+                                <span>— {p.name}</span>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </section>
+
+                    <hr className="border-[#C1C8C2]" />
+
+                    {/* Required Evidences (1.3.3) */}
+                    <section
+                      aria-label="Required Evidences 1.3.3"
+                      className="flex flex-col gap-4"
+                    >
+                      <h2 className="text-[17px] font-semibold text-[#1A1C1A]">
+                        Required Evidences
+                      </h2>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+                        {docSlots133.map((slot) =>
+                          renderDocSlotCard(
+                            slot,
+                            isSubmitted133 && !isEditing133,
+                            setIsSaved133
+                          )
+                        )}
+                      </div>
+
+                      <div className="rounded-[12px] bg-[#F3F4F1] border border-[#C1C8C2] p-4 flex flex-col gap-1.5">
+                        <label
+                          htmlFor="url-133"
+                          className="text-[15px] font-semibold text-[#1A1C1A]"
+                        >
+                          Institutional Website Public Disclosure Link
+                        </label>
+                        <input
+                          id="url-133"
+                          type="url"
+                          value={webLink133}
+                          disabled={isAdmin || (isSubmitted133 && !isEditing133)}
+                          onChange={(e) => {
+                            setWebLink133(e.target.value);
+                            setIsSaved133(false);
+                          }}
+                          placeholder="https://manuu.edu.in/naac/metric-1-3-3"
+                          className="w-full rounded-[12px] bg-white border border-[#C1C8C2] px-3.5 py-2 text-xs text-[#1A1C1A] placeholder:text-[#414844] focus:border-[#012D1D] focus:ring-1 focus:ring-[#012D1D] focus:outline-none disabled:opacity-70"
+                        />
+                      </div>
+                    </section>
+                  </>
+                )}
+              </div>
+
+              {!isAdmin && (
+                <footer className="px-6 sm:px-8 py-4 bg-[#F3F4F1] border-t border-[#C1C8C2] flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-2 text-xs text-[#414844]">
+                    <Info className="w-4 h-4 text-[#414844] shrink-0" />
+                    <span>
+                      {isSubmitted133 && !isEditing133
+                        ? "Submitted and locked for IQAC verification."
+                        : programsWithProjectsCount !== "" &&
+                          totalProgramsCount !== ""
+                        ? "Ready to submit or save as draft."
+                        : "Enter programme counts to enable submission."}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {isSubmitted133 && !isEditing133 ? (
+                      <button
+                        type="button"
+                        onClick={() => setIsEditing133(true)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full bg-white text-[#1A1C1A] border border-[#C1C8C2] px-5 py-2 text-sm font-medium transition-colors hover:bg-[#EEEEEB]"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit Submission</span>
+                      </button>
+                    ) : (
+                      <>
+                        {isSubmitted133 && isEditing133 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsEditing133(false);
+                              loadCriterionData();
+                            }}
+                            className="inline-flex items-center justify-center rounded-full bg-white text-[#414844] border border-[#C1C8C2] px-5 py-2 text-sm font-medium transition-colors hover:bg-[#EEEEEB]"
+                          >
+                            Cancel Edit
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleSave133(false)}
+                          className="inline-flex items-center justify-center rounded-full bg-white text-[#1A1C1A] border border-[#C1C8C2] px-5 py-2 text-sm font-medium transition-colors hover:bg-[#EEEEEB]"
+                        >
+                          Save 1.3.3 Draft
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSave133(true)}
+                          disabled={
+                            programsWithProjectsCount === "" ||
+                            totalProgramsCount === ""
+                          }
+                          className="inline-flex items-center justify-center rounded-full bg-[#012D1D] hover:bg-[#1B4332] text-white px-5 py-2 text-sm font-medium transition-colors active:scale-[0.99] disabled:bg-[#E2E3E0] disabled:text-[#414844] disabled:cursor-not-allowed"
+                        >
+                          {isSubmitted133 && isEditing133
+                            ? "Update & Re-Submit 1.3.3"
+                            : "Submit 1.3.3"}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </footer>
+              )}
+            </>
           )}
-        </div>
+        </article>
       </div>
     </div>
   );

@@ -20,16 +20,24 @@ const updateSchool = async (id, data) =>
     data,
   });
 
-const deleteSchool = async (id) =>
+const getSchoolDependencies = async (id) =>
+  Request({
+    url: `schools/${id}/dependencies`,
+    method: "GET",
+  });
+
+const deleteSchool = async (id, password) =>
   Request({
     url: `schools/${id}`,
     method: "DELETE",
+    data: { password },
   });
 
 const SchoolService = {
   getAllSchools,
   createSchool,
   updateSchool,
+  getSchoolDependencies,
   deleteSchool,
 };
 

@@ -1,10 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useSelector } from "react-redux";
 import FacultyService from "@/service/facultyService";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -13,20 +9,14 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import {
-  Users,
   Search,
-  BookOpen,
-  GraduationCap,
-  Mail,
-  Filter,
-  Loader2,
-  FolderTree,
-  Plus,
-  Trash2,
+  UserPlus,
   Edit2,
-  Building2,
-  Award,
+  Trash2,
+  CheckCircle2,
+  XCircle,
 } from "lucide-react";
 import toast from "react-hot-toast";
 
@@ -37,15 +27,19 @@ const FacultyView = () => {
   const [faculties, setFaculties] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [selectedDept, setSelectedDept] = useState("All");
+  const [designationFilter, setDesignationFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
 
-  // Dialog States
+  // Add/Edit Dialog States
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingFaculty, setEditingFaculty] = useState(null);
 
-  // Form Data
+  // Delete Modal State
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -66,7 +60,6 @@ const FacultyView = () => {
       } else if (selectedDept && selectedDept !== "All") {
         params.department = selectedDept;
       }
-      if (search) params.search = search;
 
       const res = await FacultyService.getAllFaculty(params);
       if (res?.data?.success) {
@@ -84,10 +77,36 @@ const FacultyView = () => {
     fetchFaculty();
   }, [selectedDept, user]);
 
-  const handleSearch = (e) => {
-    e.preventDefault();
-    fetchFaculty();
-  };
+  const filteredFaculties = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return faculties.filter((f) => {
+      const matchesDesig =
+        designationFilter === "all" ||
+        String(f.designation || "")
+          .toLowerCase()
+          .includes(designationFilter.toLowerCase());
+      const matchesSearch =
+        !q ||
+        String(f.name || "").toLowerCase().includes(q) ||
+        String(f.email || "").toLowerCase().includes(q) ||
+        String(f.qualification || "").toLowerCase().includes(q) ||
+        String(f.department || "").toLowerCase().includes(q);
+      return matchesDesig && matchesSearch;
+    });
+  }, [faculties, search, designationFilter]);
+
+  const stats = useMemo(() => {
+    const total = faculties.length;
+    const phdCount = faculties.filter((f) =>
+      String(f.qualification || "").toLowerCase().includes("ph")
+    ).length;
+    const phdPct = total > 0 ? Math.round((phdCount / total) * 100) : 0;
+    const totalPubs = faculties.reduce(
+      (sum, f) => sum + (parseInt(f.researchCount, 10) || 0),
+      0
+    );
+    return { total, phdCount, phdPct, totalPubs };
+  }, [faculties]);
 
   const handleOpenCreate = () => {
     setEditingFaculty(null);
@@ -129,14 +148,13 @@ const FacultyView = () => {
     setIsSubmitting(true);
     try {
       if (editingFaculty) {
-        // Edit Faculty
         const payload = {
           name: formData.name,
           email: formData.email,
           designation: formData.designation,
           qualification: formData.qualification,
-          experienceYears: parseInt(formData.experienceYears) || 0,
-          researchCount: parseInt(formData.researchCount) || 0,
+          experienceYears: parseInt(formData.experienceYears, 10) || 0,
+          researchCount: parseInt(formData.researchCount, 10) || 0,
         };
         const res = await FacultyService.updateFaculty(
           editingFaculty.id,
@@ -148,14 +166,13 @@ const FacultyView = () => {
           fetchFaculty();
         }
       } else {
-        // Add Faculty
         const payload = {
           name: formData.name,
           email: formData.email,
           designation: formData.designation,
           qualification: formData.qualification,
-          experienceYears: parseInt(formData.experienceYears) || 0,
-          researchCount: parseInt(formData.researchCount) || 0,
+          experienceYears: parseInt(formData.experienceYears, 10) || 0,
+          researchCount: parseInt(formData.researchCount, 10) || 0,
           departmentId: isDept
             ? user?.departmentId
             : formData.departmentId || null,
@@ -171,435 +188,475 @@ const FacultyView = () => {
         }
       }
     } catch (error) {
-      const errMsg =
-        error?.data?.message || "Failed to save faculty member";
-      toast.error(errMsg);
+      toast.error(error?.data?.message || "Failed to save faculty member");
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleDelete = async (id, name) => {
-    if (
-      !window.confirm(
-        `Are you sure you want to remove "${name}" from the faculty directory?`
-      )
-    ) {
-      return;
-    }
-
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
     try {
-      const res = await FacultyService.deleteFaculty(id);
+      const res = await FacultyService.deleteFaculty(deleteTarget.id);
       if (res?.data?.success) {
         toast.success("Faculty member deleted");
+        setDeleteTarget(null);
         fetchFaculty();
       }
     } catch (error) {
       toast.error("Failed to delete faculty member");
+    } finally {
+      setIsDeleting(false);
     }
   };
 
+  const schoolName = user?.department?.school?.name || "University Academic Units";
+  const deptTitle = isDept
+    ? user?.department?.name || "Department"
+    : "All Departments";
+
   return (
-    <div className="min-h-screen bg-gray-50 p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header Banner */}
-        <div className="bg-white rounded-3xl border border-gray-200 p-6 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-gray-900 rounded-2xl flex items-center justify-center text-white">
-                <GraduationCap className="w-5 h-5" />
-              </div>
-              <h1 className="text-2xl font-bold text-gray-900">
-                {isDept
-                  ? `${user?.department?.name || "Department"} Faculty`
-                  : "Faculty Directory"}
-              </h1>
-            </div>
-            <p className="text-gray-500 text-xs mt-1">
-              {isDept
-                ? "Add, edit and manage teaching faculty members, designations, and research count for NAAC Criterion 2 & 3"
-                : "University-wide overview of all teaching faculty registered across departments"}
-            </p>
+    <div className="min-h-screen bg-[#F9FAF6] text-[#1A1C1A] p-6">
+      <div className="max-w-7xl mx-auto flex flex-col gap-6">
+        {/* Page Header Card */}
+        <section className="rounded-[20px] bg-white border border-[#C1C8C2] p-6 sm:p-8 shadow-sm flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <h1 className="font-headline text-[28px] leading-[36px] font-bold tracking-tight text-[#1A1C1A]">
+              Faculty Management
+            </h1>
           </div>
 
-          {isDept ? (
-            <div className="flex items-center gap-3">
-              <Button
-                onClick={handleOpenCreate}
-                className="bg-gray-900 hover:bg-gray-800 text-white rounded-2xl text-xs font-semibold px-4 h-10 gap-2 shadow-sm"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Faculty Member</span>
-              </Button>
-            </div>
-          ) : (
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-gray-100 text-gray-600 border border-gray-200 text-xs font-medium">
-              <span>Read-Only Oversight</span>
-            </div>
+          {isDept && (
+            <button
+              type="button"
+              onClick={handleOpenCreate}
+              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#012D1D] hover:bg-[#1B4332] text-white px-6 py-2 text-sm font-medium transition-colors active:scale-[0.99] shrink-0 cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Add Faculty</span>
+            </button>
           )}
-        </div>
+        </section>
 
-        {/* Filters & Search */}
-        <div className="bg-white rounded-3xl border border-gray-200 p-4 shadow-sm flex flex-col sm:flex-row gap-4 justify-between items-center">
-          <form
-            onSubmit={handleSearch}
-            className="flex-1 w-full flex items-center relative"
-          >
-            <Search className="w-4 h-4 text-gray-400 absolute left-4" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search faculty by name, email, or designation..."
-              className="pl-11 rounded-3xl border-gray-200 bg-gray-50 h-11 text-xs focus-visible:ring-gray-300"
-            />
-          </form>
+        {/* 3 Key Faculty Metrics */}
+        <section
+          aria-label="Faculty Summary Metrics"
+          className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch"
+        >
+          <article className="h-full rounded-[20px] bg-white border border-[#C1C8C2] p-6 shadow-sm flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-[#414844]">
+                Registered Faculty
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-headline text-[28px] leading-[36px] font-bold text-[#1A1C1A] tabular-nums">
+                {isLoading ? "—" : stats.total}
+              </span>
+              <span className="text-[13px] text-[#414844]">
+                Active in {isDept ? user?.department?.code || "Dept" : "Portal"}
+              </span>
+            </div>
+          </article>
 
-          {!isDept && (
-            <div className="flex items-center gap-2.5 w-full sm:w-auto">
-              <Filter className="w-4 h-4 text-gray-500" />
+          <article className="h-full rounded-[20px] bg-white border border-[#C1C8C2] p-6 shadow-sm flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-[#414844]">
+                Ph.D. Qualified
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-headline text-[28px] leading-[36px] font-bold text-[#1A1C1A] tabular-nums">
+                {isLoading ? "—" : stats.phdCount}
+              </span>
+              <span className="text-[13px] text-[#414844] tabular-nums">
+                {stats.phdPct}% Doctoral
+              </span>
+            </div>
+          </article>
+
+          <article className="h-full rounded-[20px] bg-white border border-[#C1C8C2] p-6 shadow-sm flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-[#414844]">
+                Combined Publications
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-headline text-[28px] leading-[36px] font-bold text-[#1A1C1A] tabular-nums">
+                {isLoading ? "—" : stats.totalPubs}
+              </span>
+              <span className="text-[13px] text-[#414844]">
+                Scopus / UGC CARE
+              </span>
+            </div>
+          </article>
+        </section>
+
+        {/* Faculty Directory Table Card */}
+        <section className="rounded-[20px] bg-white border border-[#C1C8C2] shadow-sm overflow-hidden flex flex-col">
+          {/* Directory Toolbar */}
+          <header className="px-6 sm:px-8 py-6 border-b border-[#C1C8C2] flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-col gap-1">
+              <h2 className="font-headline text-[24px] leading-[32px] font-bold text-[#1A1C1A]">
+                Faculty Directory
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Search Input */}
+              <label className="inline-flex items-center gap-2 rounded-full bg-[#F3F4F1] border border-[#C1C8C2] px-4 py-1.5 focus-within:border-[#012D1D]">
+                <Search className="w-4 h-4 text-[#414844]" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search faculty..."
+                  aria-label="Search faculty"
+                  className="bg-transparent border-none p-0 text-sm text-[#1A1C1A] placeholder:text-[#414844] focus:outline-none w-44 sm:w-52"
+                />
+              </label>
+
+              {/* Designation Filter */}
               <select
-                value={selectedDept}
-                onChange={(e) => setSelectedDept(e.target.value)}
-                className="px-3.5 py-2 border border-gray-200 rounded-2xl bg-white text-gray-700 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-gray-300"
+                value={designationFilter}
+                onChange={(e) => setDesignationFilter(e.target.value)}
+                aria-label="Filter by designation"
+                className="rounded-full bg-[#F3F4F1] border border-[#C1C8C2] px-4 py-1.5 text-sm font-medium text-[#1A1C1A] focus:outline-none focus:border-[#012D1D] cursor-pointer"
               >
-                <option value="All">All Departments</option>
-                {departments.map((dept) => (
-                  <option key={dept} value={dept}>
-                    {dept}
-                  </option>
-                ))}
+                <option value="all">All Designations</option>
+                <option value="Professor">Professor</option>
+                <option value="Associate Professor">Associate Professor</option>
+                <option value="Assistant Professor">Assistant Professor</option>
               </select>
-            </div>
-          )}
-        </div>
 
-        {/* Faculty List Table */}
-        <Card className="border-gray-200 rounded-3xl shadow-sm overflow-hidden bg-white">
-          <CardContent className="p-0">
+              {/* Admin Department Filter */}
+              {!isDept && departments.length > 0 && (
+                <select
+                  value={selectedDept}
+                  onChange={(e) => setSelectedDept(e.target.value)}
+                  aria-label="Filter by department"
+                  className="rounded-full bg-[#F3F4F1] border border-[#C1C8C2] px-4 py-1.5 text-sm font-medium text-[#1A1C1A] focus:outline-none focus:border-[#012D1D] cursor-pointer"
+                >
+                  <option value="All">All Departments</option>
+                  {departments.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </header>
+
+          {/* Data Table */}
+          <div className="overflow-x-auto">
             {isLoading ? (
-              <div className="flex items-center justify-center p-12 text-gray-500 gap-2 text-xs">
-                <Loader2 className="w-5 h-5 animate-spin" />
-                <span>Loading faculty records...</span>
+              <div className="p-10 text-center text-sm text-[#414844]">
+                Loading faculty directory...
               </div>
-            ) : faculties.length === 0 ? (
-              <div className="text-center p-16 text-gray-500 space-y-3">
-                <Users className="w-12 h-12 mx-auto text-gray-300" />
-                <p className="text-base font-semibold text-gray-700">
-                  No Faculty Registered Yet
-                </p>
-                <p className="text-xs text-gray-400 max-w-sm mx-auto">
-                  {isDept
-                    ? "Click the 'Add Faculty Member' button above to add the first teaching faculty member to this department."
-                    : "As Department Heads log into their Department Portals and register teachers, they will appear here automatically."}
-                </p>
-                {isDept && (
-                  <Button
-                    onClick={handleOpenCreate}
-                    className="bg-gray-900 hover:bg-gray-800 text-white rounded-2xl text-xs font-semibold px-4 h-9 gap-2 mt-2"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Add First Faculty
-                  </Button>
-                )}
+            ) : filteredFaculties.length === 0 ? (
+              <div className="p-10 text-center text-sm text-[#414844]">
+                No faculty members match your filter.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-gray-100 bg-gray-50/50 text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                      <th className="py-4 px-6">Faculty Member</th>
-                      <th className="py-4 px-6">Department</th>
-                      <th className="py-4 px-6">Designation</th>
-                      <th className="py-4 px-6">Experience</th>
-                      <th className="py-4 px-6">Research Papers</th>
-                      {isDept && <th className="py-4 px-6 text-right">Actions</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 text-xs">
-                    {faculties.map((f) => (
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#F3F4F1] border-b border-[#C1C8C2]">
+                    <th className="px-6 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider">
+                      Faculty Member
+                    </th>
+                    <th className="px-4 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider">
+                      Designation
+                    </th>
+                    <th className="px-4 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider">
+                      Qualification &amp; Exp
+                    </th>
+                    <th className="px-4 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider text-center">
+                      Publications
+                    </th>
+                    <th className="px-4 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider">
+                      Status
+                    </th>
+                    {isDept && (
+                      <th className="px-6 py-3.5 text-xs font-semibold text-[#414844] uppercase tracking-wider text-right">
+                        Action
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#C1C8C2]">
+                  {filteredFaculties.map((f, idx) => {
+                    const isActive = f.status !== "Inactive";
+                    return (
                       <tr
                         key={f.id}
-                        className="hover:bg-gray-50/80 transition-colors"
+                        className="hover:bg-[#F3F4F1]/70 transition-colors"
                       >
-                        <td className="py-4 px-6">
-                          <div className="font-semibold text-gray-900">
-                            {f.name}
+                        <td className="px-6 py-4">
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-[15px] font-medium text-[#1A1C1A] truncate">
+                              {f.name}
+                            </span>
+                            <span className="text-xs text-[#414844] truncate">
+                              {f.email}
+                            </span>
                           </div>
-                          <div className="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
-                            <Mail className="w-3 h-3 text-gray-400" />
-                            <span>{f.email}</span>
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="flex flex-col">
+                            <span className="text-sm text-[#1A1C1A]">
+                              {f.designation}
+                            </span>
+                            {!isDept && f.department && (
+                              <span className="text-xs text-[#414844]">
+                                {f.department}
+                              </span>
+                            )}
                           </div>
-                          <span className="inline-block mt-1 text-[10px] font-semibold bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">
-                            {f.qualification}
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="flex flex-col">
+                            <span className="text-sm text-[#1A1C1A]">
+                              {f.qualification}
+                            </span>
+                            <span className="text-xs text-[#414844] tabular-nums">
+                              {f.experienceYears || 0} yrs experience
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-4 text-center">
+                          <span className="font-mono text-sm font-medium text-[#1A1C1A] tabular-nums">
+                            {f.researchCount || 0}
                           </span>
                         </td>
-                        <td className="py-4 px-6">
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-xl text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-100">
-                            {f.department}
-                          </span>
-                        </td>
-                        <td className="py-4 px-6 text-gray-700 font-medium">
-                          {f.designation}
-                        </td>
-                        <td className="py-4 px-6 text-gray-600">
-                          {f.experienceYears} Years
-                        </td>
-                        <td className="py-4 px-6">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-100">
-                            <BookOpen className="w-3.5 h-3.5" />
-                            {f.researchCount} Papers
-                          </span>
+                        <td className="px-4 py-4">
+                          {isActive ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#1B4332] text-[#CFFBE2] px-3 py-1 text-xs font-semibold">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Active
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#FFDAD6] text-[#93000A] px-3 py-1 text-xs font-semibold">
+                              <XCircle className="w-3 h-3" />
+                              Inactive
+                            </span>
+                          )}
                         </td>
                         {isDept && (
-                          <td className="py-4 px-6 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <Button
-                                variant="ghost"
-                                size="icon"
+                          <td className="px-6 py-4 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
                                 onClick={() => handleOpenEdit(f)}
-                                className="h-8 w-8 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-xl"
-                                title="Edit Faculty"
+                                aria-label={`Edit ${f.name}`}
+                                className="inline-flex items-center justify-center w-8 h-8 rounded-full text-[#414844] hover:bg-[#DDE4DE] hover:text-[#012D1D] transition-colors cursor-pointer"
                               >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => handleDelete(f.id, f.name)}
-                                className="h-8 w-8 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-xl"
-                                title="Delete Faculty"
+                                <Edit2 className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(f)}
+                                aria-label={`Delete ${f.name}`}
+                                className="inline-flex items-center justify-center w-8 h-8 rounded-full text-[#414844] hover:bg-[#FFDAD6] hover:text-[#93000A] transition-colors cursor-pointer"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </Button>
+                                <Trash2 className="w-4 h-4" />
+                              </button>
                             </div>
                           </td>
                         )}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    );
+                  })}
+                </tbody>
+              </table>
             )}
-          </CardContent>
-        </Card>
-
-        {/* Add / Edit Faculty Modal */}
-        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogContent className="max-w-md bg-white rounded-3xl p-6 border-gray-200">
-            <DialogHeader>
-              <DialogTitle className="text-lg font-bold text-gray-900">
-                {editingFaculty ? "Edit Faculty Member" : "Add Faculty Member"}
-              </DialogTitle>
-              <DialogDescription className="text-xs text-gray-500">
-                {isDept
-                  ? `Assign faculty member directly to ${
-                      user?.department?.name || "your department"
-                    }`
-                  : "Register a teaching faculty member into the university portal"}
-              </DialogDescription>
-            </DialogHeader>
-
-            <form onSubmit={handleSubmit} className="space-y-4 mt-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="name" className="text-xs font-semibold text-gray-700">
-                  Full Name *
-                </Label>
-                <Input
-                  id="name"
-                  placeholder="e.g. Prof. Mohammad Shahid"
-                  value={formData.name}
-                  onChange={(e) =>
-                    setFormData({ ...formData, name: e.target.value })
-                  }
-                  required
-                  className="rounded-2xl border-gray-200 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="email" className="text-xs font-semibold text-gray-700">
-                  Email Address *
-                </Label>
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="e.g. shahid@manuu.edu.in"
-                  value={formData.email}
-                  onChange={(e) =>
-                    setFormData({ ...formData, email: e.target.value })
-                  }
-                  required
-                  className="rounded-2xl border-gray-200 text-xs"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="designation"
-                    className="text-xs font-semibold text-gray-700"
-                  >
-                    Designation
-                  </Label>
-                  <select
-                    id="designation"
-                    value={formData.designation}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        designation: e.target.value,
-                      })
-                    }
-                    className="w-full h-9 px-3 border border-gray-200 rounded-2xl bg-white text-gray-700 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-gray-300"
-                  >
-                    <option value="Professor">Professor</option>
-                    <option value="Associate Professor">Associate Professor</option>
-                    <option value="Assistant Professor">Assistant Professor</option>
-                    <option value="Guest Faculty">Guest Faculty</option>
-                    <option value="HOD & Professor">HOD & Professor</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="qualification"
-                    className="text-xs font-semibold text-gray-700"
-                  >
-                    Qualification
-                  </Label>
-                  <Input
-                    id="qualification"
-                    placeholder="e.g. Ph.D., M.Tech"
-                    value={formData.qualification}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        qualification: e.target.value,
-                      })
-                    }
-                    className="rounded-2xl border-gray-200 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="experienceYears"
-                    className="text-xs font-semibold text-gray-700"
-                  >
-                    Experience (Years)
-                  </Label>
-                  <Input
-                    id="experienceYears"
-                    type="number"
-                    min="0"
-                    placeholder="e.g. 8"
-                    value={formData.experienceYears}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        experienceYears: e.target.value,
-                      })
-                    }
-                    className="rounded-2xl border-gray-200 text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="researchCount"
-                    className="text-xs font-semibold text-gray-700"
-                  >
-                    Research Publications
-                  </Label>
-                  <Input
-                    id="researchCount"
-                    type="number"
-                    min="0"
-                    placeholder="e.g. 12"
-                    value={formData.researchCount}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        researchCount: e.target.value,
-                      })
-                    }
-                    className="rounded-2xl border-gray-200 text-xs"
-                  />
-                </div>
-              </div>
-
-              {!isDept && !editingFaculty && (
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="deptSelect"
-                    className="text-xs font-semibold text-gray-700"
-                  >
-                    Assign Department
-                  </Label>
-                  <select
-                    id="deptSelect"
-                    value={formData.departmentName}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        departmentName: e.target.value,
-                      })
-                    }
-                    className="w-full h-9 px-3 border border-gray-200 rounded-2xl bg-white text-gray-700 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-gray-300"
-                  >
-                    <option value="">Select Department</option>
-                    {departments.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {isDept && (
-                <div className="p-3 bg-blue-50 rounded-2xl border border-blue-100 flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-blue-600 flex-shrink-0" />
-                  <p className="text-[11px] text-blue-800">
-                    Will be added to:{" "}
-                    <strong>{user?.department?.name || "Your Department"}</strong>
-                  </p>
-                </div>
-              )}
-
-              <DialogFooter className="pt-2 gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsDialogOpen(false)}
-                  className="rounded-2xl text-xs h-9"
-                  disabled={isSubmitting}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  className="bg-gray-900 hover:bg-gray-800 text-white rounded-2xl text-xs h-9 px-4 gap-2"
-                  disabled={isSubmitting}
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Saving...
-                    </>
-                  ) : editingFaculty ? (
-                    "Update Faculty"
-                  ) : (
-                    "Add Faculty"
-                  )}
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+          </div>
+        </section>
       </div>
+
+      {/* Add / Edit Faculty Modal */}
+      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <DialogContent className="w-[95vw] sm:max-w-lg rounded-[20px] bg-white border border-[#C1C8C2] p-6 text-[#1A1C1A]">
+          <DialogHeader>
+            <DialogTitle className="font-headline text-xl font-semibold text-[#1A1C1A]">
+              {editingFaculty ? "Edit Faculty Member" : "Add Faculty Member"}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#414844]">
+              {editingFaculty
+                ? "Update teaching profile, qualifications, and publication count."
+                : "Register a new faculty member in the departmental directory."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSubmit} className="space-y-4 mt-2">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-[#1A1C1A] block">
+                Full Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={formData.name}
+                onChange={(e) =>
+                  setFormData({ ...formData, name: e.target.value })
+                }
+                placeholder="e.g. Dr. Farah Naaz"
+                className="w-full rounded-xl border border-[#C1C8C2] px-3 py-2 text-sm text-[#1A1C1A] focus:outline-none focus:border-[#012D1D]"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-[#1A1C1A] block">
+                Institutional Email *
+              </label>
+              <input
+                type="email"
+                required
+                value={formData.email}
+                onChange={(e) =>
+                  setFormData({ ...formData, email: e.target.value })
+                }
+                placeholder="name@manuu.edu.in"
+                className="w-full rounded-xl border border-[#C1C8C2] px-3 py-2 text-sm text-[#1A1C1A] focus:outline-none focus:border-[#012D1D]"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[#1A1C1A] block">
+                  Designation
+                </label>
+                <select
+                  value={formData.designation}
+                  onChange={(e) =>
+                    setFormData({ ...formData, designation: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-[#C1C8C2] bg-white px-3 py-2 text-sm text-[#1A1C1A] focus:outline-none focus:border-[#012D1D]"
+                >
+                  <option value="Assistant Professor">Assistant Professor</option>
+                  <option value="Associate Professor">Associate Professor</option>
+                  <option value="Professor">Professor</option>
+                  <option value="Professor & HOD">Professor &amp; HOD</option>
+                  <option value="Guest Faculty">Guest Faculty</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[#1A1C1A] block">
+                  Qualification
+                </label>
+                <input
+                  type="text"
+                  value={formData.qualification}
+                  onChange={(e) =>
+                    setFormData({ ...formData, qualification: e.target.value })
+                  }
+                  placeholder="e.g. Ph.D. (CS)"
+                  className="w-full rounded-xl border border-[#C1C8C2] px-3 py-2 text-sm text-[#1A1C1A] focus:outline-none focus:border-[#012D1D]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[#1A1C1A] block">
+                  Experience (Years)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={formData.experienceYears}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      experienceYears: e.target.value,
+                    })
+                  }
+                  className="w-full rounded-xl border border-[#C1C8C2] px-3 py-2 text-sm text-[#1A1C1A] focus:outline-none focus:border-[#012D1D]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[#1A1C1A] block">
+                  Publications
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={formData.researchCount}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      researchCount: e.target.value,
+                    })
+                  }
+                  className="w-full rounded-xl border border-[#C1C8C2] px-3 py-2 text-sm text-[#1A1C1A] focus:outline-none focus:border-[#012D1D]"
+                />
+              </div>
+            </div>
+
+            <DialogFooter className="pt-3 border-t border-[#C1C8C2] gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsDialogOpen(false)}
+                className="rounded-full text-xs border-[#C1C8C2]"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={isSubmitting}
+                className="rounded-full text-xs bg-[#012D1D] hover:bg-[#1B4332] text-white"
+              >
+                {isSubmitting ? "Saving..." : "Save Faculty"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Faculty Confirmation Card */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent className="w-[95vw] sm:max-w-md rounded-[20px] bg-white border border-[#C1C8C2] p-6 text-[#1A1C1A]">
+          <DialogHeader>
+            <DialogTitle className="font-headline text-lg font-semibold text-[#1A1C1A]">
+              Remove Faculty Member
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#414844]">
+              Are you sure you want to remove{" "}
+              <span className="font-semibold text-[#1A1C1A]">
+                {deleteTarget?.name}
+              </span>{" "}
+              from the faculty directory?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="pt-3 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              className="rounded-full text-xs border-[#C1C8C2]"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={isDeleting}
+              onClick={confirmDelete}
+              className="rounded-full text-xs bg-[#BA1A1A] hover:bg-[#93000A] text-white"
+            >
+              {isDeleting ? "Removing..." : "Remove Faculty"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

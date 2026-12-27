@@ -1,6 +1,46 @@
 const prisma = require("../config/db.config");
 const httpstatusConstant = require("../constant/httpstatus.constant");
 const bcrypt = require("bcrypt");
+const { verifyLoggedInUserPassword } = require("../utils/verifyPassword.utils");
+
+async function fetchDepartmentDependencies(departmentId) {
+  const [programs, courses, faculties, submissionsCount, tempSubmissionsCount] =
+    await Promise.all([
+      prisma.program.findMany({
+        where: { departmentId },
+        select: { id: true, name: true, code: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.course.findMany({
+        where: { departmentId },
+        select: { id: true, name: true, code: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.faculty.findMany({
+        where: { departmentId },
+        select: { id: true, name: true, designation: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.criterionSubmission.count({ where: { departmentId } }),
+      prisma.tempCriterionSubmission.count({ where: { departmentId } }),
+    ]);
+
+  const canDelete =
+    programs.length === 0 &&
+    courses.length === 0 &&
+    faculties.length === 0 &&
+    submissionsCount === 0 &&
+    tempSubmissionsCount === 0;
+
+  return {
+    canDelete,
+    programs,
+    courses,
+    faculties,
+    submissionsCount,
+    tempSubmissionsCount,
+  };
+}
 
 // GET /api/departments
 const getAllDepartments = async (req, res) => {
@@ -179,13 +219,12 @@ const updateDepartment = async (req, res) => {
   }
 };
 
-// DELETE /api/departments/:id
-const deleteDepartment = async (req, res) => {
+// GET /api/departments/:id/dependencies
+const getDepartmentDependencies = async (req, res) => {
   try {
-    const { id } = req.params;
-
+    const departmentId = parseInt(req.params.id, 10);
     const dept = await prisma.department.findUnique({
-      where: { id: parseInt(id) },
+      where: { id: departmentId },
     });
     if (!dept) {
       return res.status(httpstatusConstant.NOT_FOUND).json({
@@ -194,14 +233,67 @@ const deleteDepartment = async (req, res) => {
       });
     }
 
-    // Delete Department
-    await prisma.department.delete({
-      where: { id: parseInt(id) },
+    const dependencies = await fetchDepartmentDependencies(departmentId);
+    return res.status(httpstatusConstant.OK).json({
+      success: true,
+      data: {
+        ...dependencies,
+        loginEmail: dept.email,
+      },
     });
+  } catch (error) {
+    console.error("Error checking department dependencies:", error);
+    return res.status(httpstatusConstant.INTERNAL_SERVER_ERROR).json({
+      success: false,
+      message: "Failed to check department dependencies",
+      error: error.message,
+    });
+  }
+};
 
-    // Delete corresponding user account
-    await prisma.user.deleteMany({
-      where: { email: dept.email },
+// DELETE /api/departments/:id
+const deleteDepartment = async (req, res) => {
+  try {
+    const departmentId = parseInt(req.params.id, 10);
+
+    const dept = await prisma.department.findUnique({
+      where: { id: departmentId },
+    });
+    if (!dept) {
+      return res.status(httpstatusConstant.NOT_FOUND).json({
+        success: false,
+        message: "Department not found",
+      });
+    }
+
+    const dependencies = await fetchDepartmentDependencies(departmentId);
+    if (!dependencies.canDelete) {
+      return res.status(httpstatusConstant.CONFLICT).json({
+        success: false,
+        message:
+          "Cannot delete department while programmes, courses, faculty members, or NAAC submissions are still linked. Remove them first.",
+        dependencies,
+      });
+    }
+
+    const authCheck = await verifyLoggedInUserPassword(
+      req.user,
+      req.body?.password
+    );
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({
+        success: false,
+        message: authCheck.message,
+      });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.department.delete({
+        where: { id: departmentId },
+      });
+      await tx.user.deleteMany({
+        where: { email: dept.email },
+      });
     });
 
     return res.status(httpstatusConstant.OK).json({
@@ -222,5 +314,6 @@ module.exports = {
   getAllDepartments,
   createDepartment,
   updateDepartment,
+  getDepartmentDependencies,
   deleteDepartment,
 };

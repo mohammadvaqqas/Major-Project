@@ -4,19 +4,38 @@ const httpstatusConstant = require("../constant/httpstatus.constant");
 // GET /api/programs
 const getAllPrograms = async (req, res) => {
   try {
-    const { departmentId, search, academicYear } = req.query;
+    const { departmentId, search, academicYear, includeAll } = req.query;
     const currentYear = academicYear || "2024-25";
     const where = {};
+    const andConditions = [];
 
     if (departmentId) {
       where.departmentId = parseInt(departmentId);
     }
 
+    if (includeAll !== "true" && academicYear) {
+      const sessionStartYear = parseInt(String(academicYear).split("-")[0], 10);
+      if (!isNaN(sessionStartYear)) {
+        andConditions.push({
+          OR: [
+            { yearOfIntroduction: null },
+            { yearOfIntroduction: { lte: sessionStartYear } },
+          ],
+        });
+      }
+    }
+
     if (search) {
-      where.OR = [
-        { name: { contains: search, mode: "insensitive" } },
-        { code: { contains: search, mode: "insensitive" } },
-      ];
+      andConditions.push({
+        OR: [
+          { name: { contains: search, mode: "insensitive" } },
+          { code: { contains: search, mode: "insensitive" } },
+        ],
+      });
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     const programs = await prisma.program.findMany({
@@ -26,6 +45,10 @@ const getAllPrograms = async (req, res) => {
           select: { id: true, name: true, code: true },
         },
         enrollments: true,
+        courses: {
+          select: { id: true, name: true, code: true },
+          orderBy: { code: "asc" },
+        },
         _count: {
           select: { courses: true },
         },
@@ -67,6 +90,7 @@ const createProgram = async (req, res) => {
       code,
       level,
       yearOfIntroduction,
+      sanctionedSeats,
       departmentId,
       academicYear,
       enrolledStudents,
@@ -109,6 +133,7 @@ const createProgram = async (req, res) => {
         yearOfIntroduction: yearOfIntroduction
           ? parseInt(yearOfIntroduction)
           : 2020,
+        sanctionedSeats: parseInt(sanctionedSeats) || 0,
         departmentId: parseInt(departmentId),
         hasFieldProject: Boolean(hasFieldProject),
         hasResearchProject: Boolean(hasResearchProject),
@@ -154,6 +179,7 @@ const updateProgram = async (req, res) => {
       status,
       academicYear,
       enrolledStudents,
+      sanctionedSeats,
       hasFieldProject,
       hasResearchProject,
       hasInternship,
@@ -171,6 +197,8 @@ const updateProgram = async (req, res) => {
         yearOfIntroduction: yearOfIntroduction
           ? parseInt(yearOfIntroduction)
           : undefined,
+        sanctionedSeats:
+          sanctionedSeats !== undefined ? parseInt(sanctionedSeats) || 0 : undefined,
         status,
         hasFieldProject:
           hasFieldProject !== undefined ? Boolean(hasFieldProject) : undefined,
@@ -230,9 +258,24 @@ const updateProgram = async (req, res) => {
 // DELETE /api/programs/:id
 const deleteProgram = async (req, res) => {
   try {
-    const { id } = req.params;
+    const progId = parseInt(req.params.id, 10);
+
+    const attachedCourses = await prisma.course.findMany({
+      where: { programId: progId },
+      select: { id: true, name: true, code: true },
+      orderBy: { code: "asc" },
+    });
+
+    if (attachedCourses.length > 0) {
+      return res.status(httpstatusConstant.CONFLICT).json({
+        success: false,
+        message: `Cannot delete this programme because ${attachedCourses.length} course(s) are attached to it. Please delete the attached courses first.`,
+        attachedCourses,
+      });
+    }
+
     await prisma.program.delete({
-      where: { id: parseInt(id) },
+      where: { id: progId },
     });
 
     return res.status(httpstatusConstant.OK).json({

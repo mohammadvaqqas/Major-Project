@@ -1,29 +1,19 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import FacultyService from "@/service/facultyService";
 import DashboardService from "@/service/dashboardService";
 import ProgramService from "@/service/programService";
+import useAcademicSessions from "@/hooks/useAcademicSessions";
 import {
+  Calendar,
+  ArrowRight,
+  ChevronRight,
+  FileEdit,
   GraduationCap,
   BookOpen,
-  FileText,
-  Award,
-  Users,
-  Plus,
-  ArrowRight,
-  FolderTree,
-  Building2,
-  CheckCircle2,
-  Sparkles,
+  Clock,
+  Circle,
 } from "lucide-react";
 import toast from "react-hot-toast";
 
@@ -36,7 +26,12 @@ const DepartmentDashboard = () => {
   const [enrolledStudents, setEnrolledStudents] = useState(0);
   const [programCount, setProgramCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
-  const [selectedPeriod, setSelectedPeriod] = useState("2024-25");
+
+  const { sessions, activeYear } = useAcademicSessions((activeYr) => {
+    setSelectedPeriod(activeYr);
+  });
+  const [selectedPeriod, setSelectedPeriod] = useState(activeYear);
+  const latestRequestRef = useRef(0);
   const [criteria, setCriteria] = useState([]);
 
   const deptName =
@@ -47,9 +42,9 @@ const DepartmentDashboard = () => {
     user?.department?.hodName || user?.username || "Head of Department";
 
   const fetchDepartmentData = async () => {
+    const reqId = ++latestRequestRef.current;
     setIsLoading(true);
     try {
-      // 1. Fetch Faculty list for this department
       const params = {};
       if (user?.departmentId) {
         params.departmentId = user.departmentId;
@@ -58,6 +53,7 @@ const DepartmentDashboard = () => {
       }
 
       const facultyRes = await FacultyService.getAllFaculty(params);
+      if (reqId !== latestRequestRef.current) return;
       if (facultyRes?.data?.success) {
         const list = facultyRes.data.data.faculties || [];
         setFacultyCount(list.length);
@@ -68,12 +64,12 @@ const DepartmentDashboard = () => {
         setTotalResearch(sumResearch);
       }
 
-      // 2. Fetch Programs & Enrollment for this department and selected year
       if (user?.departmentId) {
         const progRes = await ProgramService.getAllPrograms({
           departmentId: user.departmentId,
           academicYear: selectedPeriod,
         });
+        if (reqId !== latestRequestRef.current) return;
         if (progRes?.data?.success) {
           const progs = progRes.data.data || [];
           setProgramCount(progs.length);
@@ -85,8 +81,8 @@ const DepartmentDashboard = () => {
         }
       }
 
-      // 3. Fetch Criteria for this period
       const dashRes = await DashboardService.getMetrics(selectedPeriod);
+      if (reqId !== latestRequestRef.current) return;
       if (dashRes?.data?.success) {
         setCriteria(dashRes.data.data.criteria || []);
       }
@@ -102,291 +98,271 @@ const DepartmentDashboard = () => {
     fetchDepartmentData();
   }, [user, selectedPeriod]);
 
-  // Key metrics for this specific Department
   const departmentMetrics = [
     {
       title: "Students Enrolled",
-      value: enrolledStudents.toLocaleString(),
+      value: isLoading ? "—" : enrolledStudents.toLocaleString(),
       subtitle: `Intake (${selectedPeriod})`,
-      icon: Users,
       href: "/dashboard/programmes",
       actionText: "Manage Intake",
-      color: "text-blue-600 bg-blue-50 border-blue-100",
     },
     {
       title: "Degree Programmes",
-      value: programCount.toString(),
+      value: isLoading ? "—" : programCount.toString(),
       subtitle: "Offered by Dept",
-      icon: BookOpen,
       href: "/dashboard/programmes",
       actionText: "View Programs",
-      color: "text-indigo-600 bg-indigo-50 border-indigo-100",
     },
     {
       title: "Teaching Faculty",
-      value: facultyCount.toString(),
+      value: isLoading ? "—" : facultyCount.toString(),
       subtitle: "Registered in Dept",
-      icon: GraduationCap,
       href: "/dashboard/faculty",
       actionText: "Manage Faculty",
-      color: "text-emerald-600 bg-emerald-50 border-emerald-100",
     },
     {
       title: "Publications",
-      value: totalResearch.toString(),
+      value: isLoading ? "—" : totalResearch.toString(),
       subtitle: "Scopus / UGC CARE",
-      icon: Award,
       href: "/dashboard/criterion/3/3",
       actionText: "View Research",
-      color: "text-purple-600 bg-purple-50 border-purple-100",
     },
   ];
 
-  const getScoreColor = (score) => {
-    if (score >= 85) return "bg-emerald-600";
-    if (score >= 70) return "bg-amber-500";
-    return "bg-rose-500";
-  };
+  const completedWeightage = criteria.reduce(
+    (sum, c) => sum + Math.round(((c.score || 0) / 100) * (c.weightage || 0)),
+    0
+  );
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header Banner */}
-        <div className="bg-white rounded-3xl border border-gray-200 p-6 shadow-sm">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2 text-xs text-gray-500 font-medium">
-                <span className="text-blue-600 font-bold bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100">
-                  HOD Department Portal
-                </span>
-                <span>•</span>
-                <span className="flex items-center gap-1">
-                  <Building2 className="w-3.5 h-3.5 text-gray-400" />
-                  {schoolName}
-                </span>
-              </div>
-              <h1 className="text-2xl font-bold text-gray-900 mt-1.5">
-                {deptName}
-              </h1>
-              <p className="text-gray-500 text-xs mt-1">
-                Head of Department:{" "}
-                <span className="font-semibold text-gray-800">{hodName}</span> •
-                Manage teaching faculty and submit departmental NAAC SSR documentation
-              </p>
-            </div>
+    <div className="min-h-screen bg-[#F9FAF6] text-[#1A1C1A] p-6">
+      <div className="max-w-7xl mx-auto flex flex-col gap-6">
+        {/* Department Header Card */}
+        <section className="rounded-[20px] bg-white border border-[#C1C8C2] p-6 sm:p-8 shadow-sm flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <span className="text-[13px] font-medium text-[#414844]">
+              {schoolName}
+            </span>
 
-            <div className="flex items-center gap-3">
-              <select
-                value={selectedPeriod}
-                onChange={(e) => setSelectedPeriod(e.target.value)}
-                className="px-3 py-2 border border-gray-200 rounded-2xl bg-white text-gray-700 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-gray-300"
-              >
-                <option value="2024-25">Academic Year 2024-25</option>
-                <option value="2023-24">Academic Year 2023-24</option>
-                <option value="2022-23">Academic Year 2022-23</option>
-              </select>
-
-              <Button
-                onClick={() => navigate("/dashboard/faculty")}
-                className="bg-gray-900 hover:bg-gray-800 text-white text-xs font-semibold rounded-2xl h-9 px-4 gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                Add Faculty
-              </Button>
+            <div className="flex flex-wrap items-center gap-3">
+              {/* Academic Year Pill Selector */}
+              <label className="inline-flex items-center gap-2 rounded-full bg-[#F3F4F1] border border-[#C1C8C2] px-4 py-1.5 cursor-pointer transition-colors hover:border-[#012D1D]">
+                <Calendar className="w-4 h-4 text-[#012D1D]" />
+                <select
+                  value={selectedPeriod}
+                  onChange={(e) => setSelectedPeriod(e.target.value)}
+                  aria-label="Academic Year"
+                  className="bg-transparent border-none p-0 pr-2 text-sm font-medium text-[#1A1C1A] focus:outline-none cursor-pointer"
+                >
+                  {sessions.map((s) => (
+                    <option key={s.year} value={s.year}>
+                      Academic Year {s.year} {s.isActive ? "(Active)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
           </div>
-        </div>
 
-        {/* Section 1: Department Overview Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {departmentMetrics.map((item, idx) => {
-            const Icon = item.icon;
-            return (
-              <div
-                key={idx}
-                onClick={() => item.href && navigate(item.href)}
-                className={`bg-white border border-gray-200 rounded-3xl p-5 shadow-sm transition-all duration-150 ${
-                  item.href ? "cursor-pointer hover:border-gray-400" : ""
-                }`}
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-semibold text-gray-500">
-                    {item.title}
-                  </span>
-                  <div
-                    className={`w-9 h-9 rounded-2xl flex items-center justify-center border ${item.color}`}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </div>
-                </div>
-                <p className="text-3xl font-bold text-gray-900">{item.value}</p>
-                <div className="flex items-center justify-between mt-2">
-                  <p className="text-xs text-gray-400">{item.subtitle}</p>
-                  {item.actionText && (
-                    <span className="text-[11px] font-semibold text-blue-600 flex items-center gap-0.5">
-                      {item.actionText} <ArrowRight className="w-3 h-3" />
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+          <div className="flex flex-col gap-1">
+            <h1 className="font-headline text-2xl sm:text-[28px] font-semibold leading-tight tracking-tight text-[#1A1C1A]">
+              {deptName}
+            </h1>
+          </div>
+        </section>
 
-        {/* Section 2: Quick Management Grid & NAAC Criteria */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Department NAAC Criteria Assessment */}
-          <div className="lg:col-span-2">
-            <Card className="bg-white border-gray-200 rounded-3xl shadow-sm">
-              <CardHeader className="p-5 pb-3 border-b border-gray-100 flex flex-row items-center justify-between">
-                <div>
-                  <CardTitle className="text-base font-bold text-gray-900">
-                    NAAC 7 Criteria Assessment
-                  </CardTitle>
-                  <CardDescription className="text-xs text-gray-500">
-                    Departmental data submission and metrics evaluation
-                  </CardDescription>
-                </div>
-                <span className="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-100">
-                  1000 Total Weightage
+        {/* 4 Key Departmental Metrics */}
+        <section
+          aria-label="Department Key Metrics"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+        >
+          {departmentMetrics.map((item, idx) => (
+            <article
+              key={idx}
+              onClick={() => item.href && navigate(item.href)}
+              className="rounded-[20px] bg-white border border-[#C1C8C2] p-6 shadow-sm flex flex-col justify-between gap-4 cursor-pointer transition-colors hover:border-[#012D1D]"
+            >
+              <span className="text-sm font-medium text-[#414844]">
+                {item.title}
+              </span>
+              <div className="flex flex-col gap-1">
+                <span className="font-headline text-[28px] font-semibold leading-9 text-[#1A1C1A] tabular-nums">
+                  {item.value}
                 </span>
-              </CardHeader>
+                <span className="text-[13px] text-[#414844]">
+                  {item.subtitle}
+                </span>
+              </div>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#012D1D] hover:underline">
+                {item.actionText}
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </article>
+          ))}
+        </section>
 
-              <CardContent className="p-5 space-y-3">
-                {criteria.length === 0 ? (
-                  <p className="text-xs text-gray-400 py-6 text-center">
-                    Loading criteria indicators...
-                  </p>
-                ) : (
-                  criteria.map((item) => (
-                    <div
-                      key={item.id}
-                      onClick={() => navigate(`/dashboard/criterion/${item.number}/1`)}
-                      className="p-3.5 bg-gray-50/70 hover:bg-gray-100/70 cursor-pointer rounded-2xl border border-gray-100 transition-colors"
-                    >
-                      <div className="flex items-center justify-between text-xs mb-2">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-6 h-6 rounded-lg bg-gray-900 text-white text-[11px] font-bold flex items-center justify-center flex-shrink-0">
-                            {item.number}
-                          </span>
-                          <div>
-                            <span className="font-semibold text-gray-900">
-                              {item.criteria}
-                            </span>
-                            <span className="text-[11px] text-gray-400 ml-2">
-                              (Weightage: {item.weightage} pts)
-                            </span>
-                          </div>
-                        </div>
+        {/* Main Split Workspace: NAAC 7 Criteria + Readiness Inspector */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left 7 Columns: NAAC 7 Criteria Assessment */}
+          <section className="lg:col-span-7 rounded-[20px] bg-white border border-[#C1C8C2] p-6 sm:p-8 shadow-sm flex flex-col gap-6">
+            <header className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#C1C8C2]">
+              <div className="flex flex-col gap-1">
+                <h2 className="font-headline text-[22px] font-semibold text-[#1A1C1A]">
+                  NAAC 7 Criteria Assessment
+                </h2>
+                <p className="text-[13px] text-[#414844]">
+                  Departmental data submission and metrics evaluation
+                </p>
+              </div>
+              <span className="inline-flex items-center justify-center rounded-full bg-[#DDE4DE] text-[#012D1D] px-4 py-1 font-mono text-xs font-medium tabular-nums">
+                1000 Total Weightage
+              </span>
+            </header>
 
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-gray-900">
-                            {item.score}%
-                          </span>
-                          <ArrowRight className="w-3.5 h-3.5 text-gray-400" />
-                        </div>
+            <div className="flex flex-col gap-2.5">
+              {criteria.length === 0 ? (
+                <p className="text-xs text-[#414844] py-8 text-center">
+                  Loading criteria indicators...
+                </p>
+              ) : (
+                criteria.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() =>
+                      navigate(`/dashboard/criterion/${item.number}/1`)
+                    }
+                    className="group w-full text-left rounded-xl bg-[#F3F4F1] border border-[#C1C8C2] p-4 flex flex-col gap-2.5 transition-colors hover:bg-[#DDE4DE] hover:border-[#012D1D]"
+                  >
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-7 h-7 rounded-full bg-[#012D1D] text-white flex items-center justify-center shrink-0 font-mono text-xs font-medium tabular-nums">
+                          {item.number}
+                        </span>
+                        <span className="text-base font-semibold text-[#1A1C1A] truncate">
+                          {item.criteria}
+                        </span>
+                        <span className="font-mono text-xs text-[#414844] tabular-nums shrink-0">
+                          ({item.weightage} pts)
+                        </span>
                       </div>
-
-                      <div className="w-full bg-gray-200 rounded-full h-1.5">
-                        <div
-                          className={`h-1.5 rounded-full ${getScoreColor(
-                            item.score
-                          )}`}
-                          style={{ width: `${item.score}%` }}
-                        />
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono text-xs font-medium text-[#1A1C1A] tabular-nums">
+                          {item.score}%
+                        </span>
+                        <ArrowRight className="w-4 h-4 text-[#414844] group-hover:text-[#012D1D] transition-colors" />
                       </div>
                     </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-          </div>
 
-          {/* Department Quick Actions & Faculty Summary */}
-          <div className="space-y-6">
-            <Card className="bg-white border-gray-200 rounded-3xl shadow-sm">
-              <CardHeader className="p-5 pb-3 border-b border-gray-100">
-                <CardTitle className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-                  Department Quick Actions
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-5 space-y-2.5">
+                    <div className="w-full h-1.5 rounded-full bg-[#E8E8E5] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#012D1D] transition-all duration-300"
+                        style={{ width: `${item.score}%` }}
+                      />
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </section>
+
+          {/* Right 5 Columns: SSR Readiness & Quick Actions */}
+          <aside className="lg:col-span-5 flex flex-col gap-6">
+            {/* SSR Submission Readiness Card */}
+            <section className="rounded-[20px] bg-white border border-[#C1C8C2] p-6 shadow-sm flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold text-[#1A1C1A]">
+                  SSR Readiness
+                </h2>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFEDE5] text-[#682C00] px-3 py-1 text-xs font-semibold">
+                  <Clock className="w-3.5 h-3.5 text-[#9B4500]" />
+                  In Progress
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-[#F3F4F1] border border-[#C1C8C2] p-4 flex items-baseline justify-between gap-2">
+                <span className="text-[13px] text-[#414844]">
+                  Completed Weightage
+                </span>
+                <span className="font-mono text-[13px] font-medium text-[#1A1C1A] tabular-nums">
+                  {completedWeightage} / 1000 pts
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-semibold text-[#414844] uppercase tracking-wider">
+                  Priority Milestones
+                </span>
+                <ul className="flex flex-col gap-2">
+                  <li className="flex items-center gap-2 text-[13px] text-[#1A1C1A]">
+                    <Circle className="w-3.5 h-3.5 text-[#9B4500] shrink-0" />
+                    <span>Submit Criterion 1.1.1 narrative &amp; BoS PDF</span>
+                  </li>
+                  <li className="flex items-center gap-2 text-[13px] text-[#1A1C1A]">
+                    <Circle className="w-3.5 h-3.5 text-[#9B4500] shrink-0" />
+                    <span>Complete Criterion 2.1.1 enrollment &amp; 3 docs</span>
+                  </li>
+                  <li className="flex items-center gap-2 text-[13px] text-[#1A1C1A]">
+                    <Circle className="w-3.5 h-3.5 text-[#9B4500] shrink-0" />
+                    <span>Verify {totalResearch} Scopus / UGC publications</span>
+                  </li>
+                </ul>
+              </div>
+            </section>
+
+            {/* Quick Actions */}
+            <section className="rounded-[20px] bg-white border border-[#C1C8C2] p-6 shadow-sm flex flex-col gap-4">
+              <h2 className="text-lg font-semibold text-[#1A1C1A]">
+                Quick Actions
+              </h2>
+
+              <div className="flex flex-col gap-2.5">
                 <button
-                  onClick={() => navigate("/dashboard/faculty")}
-                  className="w-full text-left px-3.5 py-3 rounded-2xl text-xs font-semibold text-gray-800 bg-gray-50 hover:bg-blue-50 hover:text-blue-700 transition-colors flex items-center justify-between border border-transparent hover:border-blue-100"
+                  type="button"
+                  onClick={() => navigate("/dashboard/criterion/1/1")}
+                  className="rounded-xl bg-[#F3F4F1] border border-[#C1C8C2] px-4 py-3 flex items-center justify-between gap-2 transition-colors hover:bg-[#DDE4DE] hover:border-[#012D1D] text-left"
                 >
                   <div className="flex items-center gap-2.5">
-                    <GraduationCap className="w-4 h-4 text-gray-500" />
-                    <span>Manage Faculty Directory</span>
+                    <FileEdit className="w-4 h-4 text-[#012D1D] shrink-0" />
+                    <span className="text-sm font-medium text-[#1A1C1A]">
+                      Open Metric 1.1.1
+                    </span>
                   </div>
-                  <span className="text-[11px] font-bold bg-white px-2 py-0.5 rounded-md border text-gray-600">
+                  <ArrowRight className="w-4 h-4 text-[#414844]" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => navigate("/dashboard/faculty")}
+                  className="rounded-xl bg-[#F3F4F1] border border-[#C1C8C2] px-4 py-3 flex items-center justify-between gap-2 transition-colors hover:bg-[#DDE4DE] hover:border-[#012D1D] text-left"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <GraduationCap className="w-4 h-4 text-[#012D1D] shrink-0" />
+                    <span className="text-sm font-medium text-[#1A1C1A]">
+                      Faculty Directory
+                    </span>
+                  </div>
+                  <span className="rounded-full bg-[#E8E8E5] px-2.5 py-0.5 font-mono text-xs font-medium text-[#1A1C1A] tabular-nums">
                     {facultyCount} Active
                   </span>
                 </button>
 
                 <button
-                  onClick={() => navigate("/dashboard/criterion/1/1")}
-                  className="w-full text-left px-3.5 py-3 rounded-2xl text-xs font-semibold text-gray-800 bg-gray-50 hover:bg-blue-50 hover:text-blue-700 transition-colors flex items-center justify-between border border-transparent hover:border-blue-100"
+                  type="button"
+                  onClick={() => navigate("/dashboard/programmes")}
+                  className="rounded-xl bg-[#F3F4F1] border border-[#C1C8C2] px-4 py-3 flex items-center justify-between gap-2 transition-colors hover:bg-[#DDE4DE] hover:border-[#012D1D] text-left"
                 >
                   <div className="flex items-center gap-2.5">
-                    <FileText className="w-4 h-4 text-gray-500" />
-                    <span>Criterion 1: Curricular Aspects</span>
+                    <BookOpen className="w-4 h-4 text-[#012D1D] shrink-0" />
+                    <span className="text-sm font-medium text-[#1A1C1A]">
+                      Programme Management
+                    </span>
                   </div>
-                  <ArrowRight className="w-3.5 h-3.5 text-gray-400" />
+                  <ChevronRight className="w-4 h-4 text-[#414844]" />
                 </button>
-
-                <button
-                  onClick={() => navigate("/dashboard/criterion/2/1")}
-                  className="w-full text-left px-3.5 py-3 rounded-2xl text-xs font-semibold text-gray-800 bg-gray-50 hover:bg-blue-50 hover:text-blue-700 transition-colors flex items-center justify-between border border-transparent hover:border-blue-100"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <BookOpen className="w-4 h-4 text-gray-500" />
-                    <span>Criterion 2: Teaching & Evaluation</span>
-                  </div>
-                  <ArrowRight className="w-3.5 h-3.5 text-gray-400" />
-                </button>
-
-                <button
-                  onClick={() => navigate("/dashboard/criterion/3/1")}
-                  className="w-full text-left px-3.5 py-3 rounded-2xl text-xs font-semibold text-gray-800 bg-gray-50 hover:bg-blue-50 hover:text-blue-700 transition-colors flex items-center justify-between border border-transparent hover:border-blue-100"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Award className="w-4 h-4 text-gray-500" />
-                    <span>Criterion 3: Research & Extension</span>
-                  </div>
-                  <ArrowRight className="w-3.5 h-3.5 text-gray-400" />
-                </button>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-white border-gray-200 rounded-3xl shadow-sm">
-              <CardHeader className="p-5 pb-3 border-b border-gray-100">
-                <CardTitle className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-                  Department Information
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-5 text-xs space-y-2.5 text-gray-600">
-                <div className="flex justify-between py-1 border-b border-gray-100">
-                  <span className="text-gray-400">Department Code:</span>
-                  <span className="font-semibold text-gray-800">
-                    {user?.department?.code || "DEPT"}
-                  </span>
-                </div>
-                <div className="flex justify-between py-1 border-b border-gray-100">
-                  <span className="text-gray-400">Head of Dept:</span>
-                  <span className="font-semibold text-gray-800">{hodName}</span>
-                </div>
-                <div className="flex justify-between py-1 border-b border-gray-100">
-                  <span className="text-gray-400">Parent School:</span>
-                  <span className="font-semibold text-gray-800">{schoolName}</span>
-                </div>
-                <div className="flex justify-between py-1">
-                  <span className="text-gray-400">Account Role:</span>
-                  <span className="font-bold text-blue-700">Department HOD</span>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+              </div>
+            </section>
+          </aside>
         </div>
       </div>
     </div>

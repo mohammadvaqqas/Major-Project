@@ -13,8 +13,13 @@ import Criterion1_1 from "../views/criterion/criterion1_1";
 import Criterion1_2 from "../views/criterion/criterion1_2";
 import Criterion1_3 from "../views/criterion/criterion1_3";
 import Criterion1_4 from "../views/criterion/criterion1_4";
+import Criterion2_1 from "../views/criterion/criterion2_1";
+import Criterion2_2 from "../views/criterion/criterion2_2";
+import Criterion2_3 from "../views/criterion/criterion2_3";
 import Criterion4_1 from "../views/criterion/criterion4_1";
+import GenericCriterion from "../views/criterion/GenericCriterion";
 import PlaceholderView from "../views/placeholder";
+import { SessionProvider } from "../context/SessionContext";
 import { useSelector } from "react-redux";
 
 const MainLayout = () => {
@@ -30,7 +35,8 @@ const MainLayout = () => {
   const isDept = user?.role === "department";
 
   return (
-    <div className="bg-white flex flex-row h-screen overflow-hidden">
+    <SessionProvider>
+      <div className="bg-white flex flex-row h-screen overflow-hidden">
       <Sidebar />
       <div className="flex flex-col w-full h-full overflow-y-auto bg-gray-50">
         <Routes>
@@ -61,7 +67,11 @@ const MainLayout = () => {
           <Route path="/criterion/1/2" element={<Criterion1_2 />} />
           <Route path="/criterion/1/3" element={<Criterion1_3 />} />
           <Route path="/criterion/1/4" element={<Criterion1_4 />} />
+          <Route path="/criterion/2/1" element={<Criterion2_1 />} />
+          <Route path="/criterion/2/2" element={<Criterion2_2 />} />
+          <Route path="/criterion/2/3" element={<Criterion2_3 />} />
           <Route path="/criterion/4/1" element={<Criterion4_1 />} />
+          <Route path="/criterion/:critNum/:subNum" element={<GenericCriterion />} />
           <Route path="/criterion/*" element={<PlaceholderView />} />
           <Route
             path="*"
@@ -70,6 +80,7 @@ const MainLayout = () => {
         </Routes>
       </div>
     </div>
+    </SessionProvider>
   );
 };
 

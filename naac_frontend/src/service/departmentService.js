@@ -20,16 +20,24 @@ const updateDepartment = async (id, data) =>
     data,
   });
 
-const deleteDepartment = async (id) =>
+const getDepartmentDependencies = async (id) =>
+  Request({
+    url: `departments/${id}/dependencies`,
+    method: "GET",
+  });
+
+const deleteDepartment = async (id, password) =>
   Request({
     url: `departments/${id}`,
     method: "DELETE",
+    data: { password },
   });
 
 const DepartmentService = {
   getAllDepartments,
   createDepartment,
   updateDepartment,
+  getDepartmentDependencies,
   deleteDepartment,
 };
 

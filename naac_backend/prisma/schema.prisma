@@ -42,11 +42,12 @@ model Department {
   hodName    String?
   email      String                 @unique // Login email for HOD
   yearlyData           DepartmentYearlyData[]
-  faculties            Faculty[]
-  programs             Program[]
-  courses              Course[]
-  criterionSubmissions CriterionSubmission[]
-  createdAt            DateTime               @default(now())
+  faculties                Faculty[]
+  programs                 Program[]
+  courses                  Course[]
+  criterionSubmissions     CriterionSubmission[]
+  tempCriterionSubmissions TempCriterionSubmission[]
+  createdAt                DateTime                  @default(now())
   updatedAt            DateTime               @updatedAt
 
   @@map("departments")
@@ -133,6 +134,7 @@ model Program {
   code               String              // e.g. "MCA"
   level              String              @default("PG") // "UG", "PG", "PhD", "Diploma"
   yearOfIntroduction Int?               @default(2020)
+  sanctionedSeats    Int                 @default(0)
   departmentId       Int
   department         Department          @relation(fields: [departmentId], references: [id], onDelete: Cascade)
   courses            Course[]
@@ -208,9 +210,45 @@ model CriterionSubmission {
   supportingDoc   Json?      // { name, size, url }
   additionalFiles Json?      // [ { id, name, size, url } ]
   isSubmitted     Boolean    @default(false)
+  reviewStatus    String     @default("PENDING") // "PENDING", "APPROVED", "REVISION_REQUIRED"
+  reviewerRemarks String?    @db.Text
+  reviewedBy      Int?
+  reviewedAt      DateTime?
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
 
   @@unique([departmentId, criterionCode, academicYear])
   @@map("criterion_submissions")
+}
+
+model TempCriterionSubmission {
+  id              Int        @id @default(autoincrement())
+  departmentId    Int
+  department      Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  criterionCode   String     // e.g. "1.1.1", "1.1.2"
+  academicYear    String     @default("2024-25")
+  description     String?    @db.Text
+  supportingDoc   Json?      // { name, size, url, publicId }
+  additionalFiles Json?      // [ { id, name, size, url, publicId } ]
+  isSubmitted     Boolean    @default(false)
+  reviewStatus    String     @default("PENDING") // "PENDING", "REVISION_REQUIRED"
+  reviewerRemarks String?    @db.Text
+  reviewedBy      Int?
+  reviewedAt      DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@unique([departmentId, criterionCode, academicYear])
+  @@map("temp_criterion_submissions")
+}
+
+model AcademicSession {
+  id        Int      @id @default(autoincrement())
+  year      String   @unique // e.g. "2024-25", "2025-26"
+  isActive  Boolean  @default(false)
+  createdBy Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("academic_sessions")
 }

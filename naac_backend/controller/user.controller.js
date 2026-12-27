@@ -78,7 +78,7 @@ const Login = async (req, res) => {
 
 const Register = async (req, res) => {
   try {
-    const { username, email, password, role } = req.body;
+    const { username, email, password } = req.body;
     if (!email) {
       return res.status(httpstatusConstant.BAD_REQUEST).json({
         success: false,
@@ -106,13 +106,14 @@ const Register = async (req, res) => {
         username: username || null,
         email: email,
         password: hashedPassword,
-        role: role || "user",
+        role: "user", // Always enforce least-privilege role on public registration
       },
     });
+    const { password: _, ...safeUser } = newUser;
     return res.status(httpstatusConstant.CREATED).json({
       success: true,
       message: "User registered successfully",
-      data: newUser,
+      data: safeUser,
     });
   } catch (error) {
     console.log("error while register:", error);

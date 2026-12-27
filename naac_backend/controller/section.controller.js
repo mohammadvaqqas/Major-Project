@@ -1,6 +1,7 @@
 const prisma = require("../config/db.config");
 const httpstatusConstant = require("../constant/httpstatus.constant");
 const bcrypt = require("bcrypt");
+const { verifyLoggedInUserPassword } = require("../utils/verifyPassword.utils");
 
 // GET /api/sections
 const getAllSections = async (req, res) => {
@@ -104,7 +105,8 @@ const createSection = async (req, res) => {
 const updateSection = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, code, type, inchargeName, email, password } = req.body;
+    const { name, code, type, schoolName, inchargeName, email, password } =
+      req.body;
 
     const oldSec = await prisma.section.findUnique({
       where: { id: parseInt(id) },
@@ -122,6 +124,7 @@ const updateSection = async (req, res) => {
         name,
         code: code ? code.toUpperCase() : undefined,
         type,
+        schoolName: schoolName !== undefined ? schoolName : undefined,
         inchargeName,
         email,
       },
@@ -156,13 +159,12 @@ const updateSection = async (req, res) => {
   }
 };
 
-// DELETE /api/sections/:id
-const deleteSection = async (req, res) => {
+// GET /api/sections/:id/dependencies
+const getSectionDependencies = async (req, res) => {
   try {
-    const { id } = req.params;
-
+    const secId = parseInt(req.params.id, 10);
     const sec = await prisma.section.findUnique({
-      where: { id: parseInt(id) },
+      where: { id: secId },
     });
     if (!sec) {
       return res.status(httpstatusConstant.NOT_FOUND).json({
@@ -171,12 +173,57 @@ const deleteSection = async (req, res) => {
       });
     }
 
-    await prisma.section.delete({
-      where: { id: parseInt(id) },
+    return res.status(httpstatusConstant.OK).json({
+      success: true,
+      data: {
+        canDelete: true,
+        loginEmail: sec.email,
+        schoolName: sec.schoolName,
+      },
     });
+  } catch (error) {
+    console.error("Error checking section dependencies:", error);
+    return res.status(httpstatusConstant.INTERNAL_SERVER_ERROR).json({
+      success: false,
+      message: "Failed to check section dependencies",
+      error: error.message,
+    });
+  }
+};
 
-    await prisma.user.deleteMany({
-      where: { email: sec.email },
+// DELETE /api/sections/:id
+const deleteSection = async (req, res) => {
+  try {
+    const secId = parseInt(req.params.id, 10);
+
+    const sec = await prisma.section.findUnique({
+      where: { id: secId },
+    });
+    if (!sec) {
+      return res.status(httpstatusConstant.NOT_FOUND).json({
+        success: false,
+        message: "Section not found",
+      });
+    }
+
+    const authCheck = await verifyLoggedInUserPassword(
+      req.user,
+      req.body?.password
+    );
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({
+        success: false,
+        message: authCheck.message,
+      });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.section.delete({
+        where: { id: secId },
+      });
+      await tx.user.deleteMany({
+        where: { email: sec.email },
+      });
     });
 
     return res.status(httpstatusConstant.OK).json({
@@ -197,5 +244,6 @@ module.exports = {
   getAllSections,
   createSection,
   updateSection,
+  getSectionDependencies,
   deleteSection,
 };

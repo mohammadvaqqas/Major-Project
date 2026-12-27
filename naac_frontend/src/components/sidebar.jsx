@@ -71,24 +71,18 @@ const Sidebar = () => {
           icon: BookOpen,
           href: "/dashboard/programmes",
           active: isActive("/dashboard/programmes"),
-          badge: "Degree",
-          badgeColor: "bg-gray-100 text-gray-700",
         },
         {
           title: "Course Management",
           icon: FileText,
           href: "/dashboard/courses",
           active: isActive("/dashboard/courses"),
-          badge: "Courses",
-          badgeColor: "bg-gray-100 text-gray-700",
         },
         {
           title: "Faculty Management",
           icon: GraduationCap,
           href: "/dashboard/faculty",
           active: isActive("/dashboard/faculty"),
-          badge: "Faculty",
-          badgeColor: "bg-gray-100 text-gray-700",
         },
       ]
     : [
@@ -105,29 +99,24 @@ const Sidebar = () => {
           icon: Building2,
           href: "/dashboard/schools",
           active: isActive("/dashboard/schools"),
-          badge: "Schools",
         },
         {
           title: "Departments",
           icon: FolderTree,
           href: "/dashboard/departments",
           active: isActive("/dashboard/departments"),
-          badge: "Depts",
         },
         {
           title: "Sections",
           icon: Layers,
           href: "/dashboard/sections",
           active: isActive("/dashboard/sections"),
-          badge: "Admin",
         },
         {
           title: "Faculty",
           icon: GraduationCap,
           href: "/dashboard/faculty",
           active: isActive("/dashboard/faculty"),
-          badge: "Active",
-          badgeColor: "bg-gray-100 text-gray-800",
         },
       ];
 
@@ -135,7 +124,7 @@ const Sidebar = () => {
   const naacCriteriaList = [
     {
       number: 1,
-      title: "1. Curricular Aspects",
+      title: "Curricular Aspects",
       shortTitle: "Cr 1",
       weightage: 150,
       subItems: [
@@ -147,19 +136,20 @@ const Sidebar = () => {
     },
     {
       number: 2,
-      title: "2. Teaching & Evaluation",
+      title: "Teaching & Evaluation",
       shortTitle: "Cr 2",
       weightage: 300,
       subItems: [
         { title: "2.1 Student Enrollment", href: "/dashboard/criterion/2/1" },
         { title: "2.2 Student Diversity", href: "/dashboard/criterion/2/2" },
+        { title: "2.3 Teaching-Learning Process", href: "/dashboard/criterion/2/3" },
         { title: "2.4 Faculty Quality & Profile", href: "/dashboard/criterion/2/4" },
         { title: "2.6 Student Outcomes", href: "/dashboard/criterion/2/6" },
       ],
     },
     {
       number: 3,
-      title: "3. Research & Innovations",
+      title: "Research & Innovations",
       shortTitle: "Cr 3",
       weightage: 150,
       subItems: [
@@ -170,7 +160,7 @@ const Sidebar = () => {
     },
     {
       number: 4,
-      title: "4. Infrastructure & Labs",
+      title: "Infrastructure & Labs",
       shortTitle: "Cr 4",
       weightage: 100,
       subItems: [
@@ -181,7 +171,7 @@ const Sidebar = () => {
     },
     {
       number: 5,
-      title: "5. Student Support",
+      title: "Student Support",
       shortTitle: "Cr 5",
       weightage: 100,
       subItems: [
@@ -192,7 +182,7 @@ const Sidebar = () => {
     },
     {
       number: 6,
-      title: "6. Governance & IQAC",
+      title: "Governance & IQAC",
       shortTitle: "Cr 6",
       weightage: 100,
       subItems: [
@@ -203,7 +193,7 @@ const Sidebar = () => {
     },
     {
       number: 7,
-      title: "7. Institutional Values",
+      title: "Institutional Values",
       shortTitle: "Cr 7",
       weightage: 100,
       subItems: [
@@ -223,22 +213,22 @@ const Sidebar = () => {
   return (
     <div
       className={cn(
-        "bg-white border-r border-gray-200 h-screen flex flex-col transition-all duration-300 ease-in-out shadow-sm select-none",
+        "bg-white border-r border-[#C1C8C2] h-screen flex flex-col transition-all duration-300 ease-in-out select-none",
         collapsed ? "w-20" : "w-72"
       )}
     >
       {/* Header */}
-      <div className="p-5 border-b border-gray-100 flex items-center justify-between">
+      <div className="p-5 border-b border-[#C1C8C2] flex items-center justify-between">
         {!collapsed && (
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-gray-900 rounded-2xl flex items-center justify-center shadow-sm text-white">
+            <div className="w-10 h-10 bg-[#012D1D] rounded-xl flex items-center justify-center text-white shrink-0">
               <ShieldCheck className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-gray-900 tracking-tight">
+              <h2 className="font-headline text-sm font-semibold text-[#1A1C1A] tracking-tight">
                 MANUU • NAAC
               </h2>
-              <p className="text-[11px] text-gray-400 font-medium">
+              <p className="text-[11px] text-[#414844]">
                 Accreditation Portal
               </p>
             </div>
@@ -247,7 +237,7 @@ const Sidebar = () => {
         <Button
           variant="ghost"
           size="icon"
-          className="h-9 w-9 text-gray-500 hover:bg-gray-100 rounded-2xl border border-gray-200 mx-auto"
+          className="h-9 w-9 text-[#414844] hover:bg-[#F3F4F1] rounded-full border border-[#C1C8C2] mx-auto"
           onClick={() => setCollapsed(!collapsed)}
         >
           {collapsed ? (
@@ -260,38 +250,26 @@ const Sidebar = () => {
 
       {/* User Status */}
       {!collapsed && (
-        <div className="px-5 py-3 border-b border-gray-100 bg-gray-50/50">
+        <div className="px-5 py-3 border-b border-[#C1C8C2] bg-[#F3F4F1]">
           <div className="flex items-center gap-2.5">
-            <div
-              className={cn(
-                "w-8 h-8 rounded-xl text-white text-xs font-bold flex items-center justify-center flex-shrink-0",
-                isDept ? "bg-blue-600" : "bg-gray-900"
-              )}
-            >
+            <div className="w-8 h-8 rounded-full bg-[#012D1D] text-white text-xs font-semibold flex items-center justify-center flex-shrink-0">
               {isDept
                 ? (user?.department?.code || "DP").slice(0, 2).toUpperCase()
                 : "AD"}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-bold text-gray-900 truncate" title={user?.department?.name || user?.username}>
+              <p className="text-xs font-semibold text-[#1A1C1A] truncate" title={user?.department?.name || user?.username}>
                 {isDept
                   ? user?.department?.name || user?.username
                   : user?.username || "University Admin"}
               </p>
-              <p className="text-[10px] text-gray-400 truncate">
+              <p className="text-[11px] text-[#414844] truncate">
                 {isDept
                   ? user?.department?.school?.name || user?.email
                   : user?.email || "admin@mmch.edu"}
               </p>
             </div>
-            <span
-              className={cn(
-                "text-[10px] font-semibold px-2 py-0.5 rounded-full border",
-                isDept
-                  ? "bg-blue-50 text-blue-700 border-blue-100"
-                  : "bg-emerald-50 text-emerald-700 border-emerald-100"
-              )}
-            >
+            <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#DDE4DE] text-[#012D1D] shrink-0">
               {isDept ? "HOD" : "Admin"}
             </span>
           </div>
@@ -306,7 +284,7 @@ const Sidebar = () => {
         {/* Section 1: Academic & Organizational Units */}
         <div>
           {!collapsed && (
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 mb-2">
+            <p className="text-[11px] font-semibold text-[#414844] uppercase tracking-wider px-3 mb-2">
               {isDept ? "Department Portal" : "University Hierarchy"}
             </p>
           )}
@@ -318,30 +296,17 @@ const Sidebar = () => {
                   key={idx}
                   onClick={() => navigate(item.href)}
                   className={cn(
-                    "w-full flex items-center h-10 px-3 rounded-2xl text-xs font-semibold transition-all duration-150",
+                    "w-full flex items-center h-10 px-3.5 rounded-full text-xs font-medium transition-colors duration-150",
                     collapsed ? "justify-center px-0" : "justify-start",
                     item.active
-                      ? "bg-gray-900 text-white shadow-sm"
-                      : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+                      ? "bg-[#012D1D] text-white font-semibold"
+                      : "text-[#414844] hover:bg-[#F3F4F1] hover:text-[#1A1C1A]"
                   )}
                   title={collapsed ? item.title : undefined}
                 >
-                  <Icon className={cn("h-4 w-4", !collapsed && "mr-3")} />
+                  <Icon className={cn("h-4 w-4 flex-shrink-0", !collapsed && "mr-2.5")} />
                   {!collapsed && (
-                    <>
-                      <span className="flex-1 text-left">{item.title}</span>
-                      {item.badge && (
-                        <span
-                          className={cn(
-                            "text-[10px] px-2 py-0.5 rounded-full font-medium",
-                            item.badgeColor || "bg-gray-100 text-gray-600",
-                            item.active && "bg-white/20 text-white"
-                          )}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
-                    </>
+                    <span className="flex-1 text-left truncate">{item.title}</span>
                   )}
                 </button>
               );
@@ -349,14 +314,14 @@ const Sidebar = () => {
           </div>
         </div>
 
-        {/* Section 2: NAAC 7 Criteria Accordions (Sub-Slidebars) */}
+        {/* Section 2: NAAC 7 Criteria Accordions */}
         <div>
           {!collapsed && (
             <div className="flex items-center justify-between px-3 mb-2">
-              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                NAAC 7 Criteria (Sub-bars)
+              <p className="text-[11px] font-semibold text-[#414844] uppercase tracking-wider">
+                NAAC 7 Criteria
               </p>
-              <span className="text-[10px] bg-blue-50 text-blue-700 font-bold px-1.5 py-0.5 rounded">
+              <span className="text-[10px] bg-[#DDE4DE] text-[#012D1D] font-mono font-semibold px-2 py-0.5 rounded-full tabular-nums">
                 1000 Pts
               </span>
             </div>
@@ -366,7 +331,7 @@ const Sidebar = () => {
             {naacCriteriaList.map((crit) => {
               const isOpen = openCriteria[crit.number];
               return (
-                <div key={crit.number} className="rounded-2xl border border-gray-100 bg-gray-50/40 overflow-hidden">
+                <div key={crit.number} className="rounded-xl border border-[#C1C8C2] bg-[#F3F4F1]/60 overflow-hidden">
                   {/* Criterion Header Button */}
                   <button
                     onClick={() => {
@@ -376,17 +341,17 @@ const Sidebar = () => {
                       toggleCriteria(crit.number);
                     }}
                     className={cn(
-                      "w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100 transition-colors",
+                      "w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-[#1A1C1A] hover:bg-[#DDE4DE]/60 transition-colors",
                       collapsed && "justify-center px-0 py-2.5"
                     )}
                     title={collapsed ? crit.title : undefined}
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-5 h-5 rounded-lg bg-gray-200 text-gray-700 text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+                      <span className="w-5 h-5 rounded-full bg-[#012D1D] text-white font-mono text-[10px] font-semibold flex items-center justify-center flex-shrink-0 tabular-nums">
                         {crit.number}
                       </span>
                       {!collapsed && (
-                        <span className="truncate text-left text-gray-800 font-semibold">
+                        <span className="truncate text-left text-[#1A1C1A] font-medium">
                           {crit.title}
                         </span>
                       )}
@@ -394,16 +359,16 @@ const Sidebar = () => {
                     {!collapsed && (
                       <ChevronDown
                         className={cn(
-                          "w-3.5 h-3.5 text-gray-400 transition-transform duration-200",
-                          isOpen ? "transform rotate-180 text-gray-900" : ""
+                          "w-3.5 h-3.5 text-[#414844] transition-transform duration-200",
+                          isOpen ? "transform rotate-180 text-[#012D1D]" : ""
                         )}
                       />
                     )}
                   </button>
 
-                  {/* Sub-Slidebars (Sub Items) */}
+                  {/* Sub Items */}
                   {!collapsed && isOpen && (
-                    <div className="bg-white px-2 py-1.5 border-t border-gray-100 space-y-0.5">
+                    <div className="bg-white px-2 py-1.5 border-t border-[#C1C8C2] space-y-0.5">
                       {crit.subItems.map((sub, sIdx) => {
                         const isSubActive = location.pathname === sub.href;
                         return (
@@ -411,16 +376,16 @@ const Sidebar = () => {
                             key={sIdx}
                             onClick={() => navigate(sub.href)}
                             className={cn(
-                              "w-full text-left px-3 py-1.5 rounded-xl text-[11px] font-medium transition-colors flex items-center gap-2",
+                              "w-full text-left px-3 py-1.5 rounded-full text-[11px] font-medium transition-colors flex items-center gap-2",
                               isSubActive
-                                ? "bg-blue-50 text-blue-700 font-semibold"
-                                : "text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+                                ? "bg-[#DDE4DE] text-[#012D1D] font-semibold"
+                                : "text-[#414844] hover:bg-[#F3F4F1] hover:text-[#1A1C1A]"
                             )}
                           >
                             <span
                               className={cn(
-                                "w-1.5 h-1.5 rounded-full",
-                                isSubActive ? "bg-blue-600" : "bg-gray-300"
+                                "w-1.5 h-1.5 rounded-full shrink-0",
+                                isSubActive ? "bg-[#012D1D]" : "bg-[#C1C8C2]"
                               )}
                             />
                             <span className="truncate">{sub.title}</span>
@@ -437,13 +402,13 @@ const Sidebar = () => {
       </div>
 
       {/* Footer */}
-      <div className="p-4 border-t border-gray-100">
+      <div className="p-4 border-t border-[#C1C8C2]">
         <Button
           variant="ghost"
           onClick={handleLogout}
           className={cn(
-            "w-full h-10 rounded-2xl text-red-600 hover:bg-red-50 hover:text-red-700 text-xs font-semibold",
-            collapsed ? "justify-center px-0" : "justify-start px-3"
+            "w-full h-10 rounded-full text-[#BA1A1A] hover:bg-[#FFDAD6] hover:text-[#93000A] text-xs font-semibold transition-colors",
+            collapsed ? "justify-center px-0" : "justify-start px-3.5"
           )}
         >
           <LogOut className={cn("h-4 w-4", !collapsed && "mr-2.5")} />
